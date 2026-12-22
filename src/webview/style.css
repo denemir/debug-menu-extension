@@ -190,3 +190,42 @@ summary { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
 	.codicon-modifier-spin { animation: none !important; }
 }
+
+/* Browser */
+#page-browser .toolbar { padding: 8px 12px 4px; }
+#page-browser .problem { padding: 4px 12px; }
+.recording { display: grid; gap: 6px; margin: 4px 12px 8px; padding: 8px; border: 1px solid var(--bad); border-radius: 4px; }
+.steps { margin: 0; padding-left: 20px; font-size: 0.95em; overflow-wrap: anywhere; }
+.steps li { padding: 1px 0; }
+.item-body .form { margin-top: 0; }
+.failure { display: grid; gap: 5px; overflow-wrap: anywhere; user-select: text; }
+.status.bad { color: var(--bad); }
+.state { padding: 2px 8px 2px 12px; }
+@media (max-width: 290px) {
+	.tabs button .codicon { display: none; }
+}
+
+/* Store. The colors are the ones Git changes have in the editor */
+.store { display: grid; gap: 2px; padding: 0 4px 8px; --added: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); --removed: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); --changed: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); }
+.store > * { min-width: 0; }
+.store > p { padding: 0 8px; }
+.store h3 { margin: 6px 0 0; padding: 0 8px; font-size: 0.92em; font-weight: 600; }
+.store-children { padding-left: 12px; }
+.store-line { display: flex; align-items: center; height: 22px; padding-right: 4px; font-family: var(--vscode-editor-font-family, monospace); font-size: 0.95em; }
+.store-line:hover { background: var(--hover); }
+.store-text { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; height: 100%; padding-left: 4px; white-space: nowrap; }
+.store-text .sign { flex: none; width: 9px; font-weight: 700; text-align: center; }
+.store-text .leaf { flex: none; width: 10px; }
+.store-text .key { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.store-text .key::after { content: ':'; }
+.store-text .value { flex: 0 10 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.store-line.added { background: var(--vscode-diffEditor-insertedLineBackground, #9ccc2c33); }
+.store-line.removed { background: var(--vscode-diffEditor-removedLineBackground, #ff000033); }
+.store-line.removed .value { text-decoration: line-through; }
+.store-line.added .sign, .store-line.added .key, .counts .added { color: var(--added); }
+.store-line.removed .sign, .store-line.removed .key, .counts .removed { color: var(--removed); }
+.store-line.changed .sign, .store-line.changed .key, .counts .changed { color: var(--changed); }
+.counts { display: flex; flex: none; gap: 5px; margin-left: 4px; font-size: 0.92em; }
+.store-more { padding-left: 27px; font-size: 0.92em; }
+.store-line > .icon-button { width: 20px; height: 20px; opacity: 0; }
+.store-line:hover > .icon-button, .store-line > .icon-button:focus-visible, .store-line > .pinned { opacity: 1; }

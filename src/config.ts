@@ -2,13 +2,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { toBrowserShortcut } from './browser/definition';
 import { PROFILES, readEnvironment } from './environment';
 import { PathContext, resolvePath, toPortable } from './paths';
 import { parsePresets, Presets, PRESETS_FILE, SCALAR_KEYS, toCluster, toServer, toShortcut } from './presets';
-import { ClusterDef, OptionsView, Origin, PathEntryView, PathList, Scalars, ServerDef, ShortcutDef } from './shared';
+import { BrowserStep, ClusterDef, OptionsView, Origin, PathEntryView, PathList, Scalars, ServerDef, ShortcutDef } from './shared';
 
 const SECTION = 'debugMenu';
-type ListKey = PathList | 'shortcuts' | 'servers' | 'clusters';
+type ListKey = PathList | 'shortcuts' | 'servers' | 'clusters' | 'browserShortcuts';
+/** A browser shortcut as written in the settings, where most fields may be left out. */
+interface NewBrowserShortcut { name: string; url: string; show?: boolean; args?: object[]; steps: BrowserStep[] }
 
 export function pathContext(): PathContext {
 	return {
@@ -68,6 +71,16 @@ export function loadOptions(): OptionsView {
 		}
 	}
 
+	const browserProblems: OptionsView['browserProblems'] = [];
+	const browserShortcuts = unique(list('browserShortcuts').flatMap(({ value, origin }) => {
+		try {
+			return [{ ...toBrowserShortcut(value), origin }];
+		} catch (e) {
+			browserProblems.push({ name: String((value as { name?: unknown } | null)?.name ?? 'Unnamed'), problem: (e as Error).message, origin });
+			return [];
+		}
+	}), entry => entry.name);
+
 	const environment = readEnvironment();
 	if (!(scalars.scriptExtensions as string[]).length) {
 		scalars.scriptExtensions = PROFILES[environment.active].scriptExtensions;
@@ -81,6 +94,8 @@ export function loadOptions(): OptionsView {
 		shortcuts: named<ShortcutDef>('shortcuts', toShortcut),
 		servers: named<ServerDef>('servers', toServer),
 		clusters: named<ClusterDef>('clusters', toCluster),
+		browserShortcuts,
+		browserProblems,
 		scalars: scalars as unknown as Scalars,
 		fromPreset,
 	};
@@ -118,7 +133,7 @@ export async function addPath(list: PathList, value: string): Promise<void> {
 	await append(list, portable, personal ? vscode.ConfigurationTarget.Global : defaultTarget());
 }
 
-export async function addNamed(list: 'shortcuts' | 'servers' | 'clusters', value: ShortcutDef | ServerDef | ClusterDef, target = defaultTarget()): Promise<void> {
+export async function addNamed(list: 'shortcuts' | 'servers' | 'clusters' | 'browserShortcuts', value: ShortcutDef | ServerDef | ClusterDef | NewBrowserShortcut, target = defaultTarget()): Promise<void> {
 	// Drop undefined fields so they aren't written as empty settings
 	await append(list, JSON.parse(JSON.stringify(value)), target, entry => (entry as ShortcutDef)?.name === value.name);
 }
@@ -178,6 +193,7 @@ export function exportPresets(options: OptionsView): string {
 		shortcuts: options.shortcuts.map(plain),
 		servers: options.servers.map(plain),
 		clusters: options.clusters.map(plain),
+		browserShortcuts: options.browserShortcuts.map(plain),
 		...scalars,
 		...isCustom && { scriptExtensions },
 	}, undefined, '\t') + '\n';

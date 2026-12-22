@@ -1,6 +1,6 @@
 # Debug Menu
 
-A VS Code sidebar for everyday debugging in TypeScript/React and C# projects. Run scripts and aliases, check your servers, and see which Kubernetes pods are down and redeploy them.
+A VS Code sidebar for everyday debugging in TypeScript/React and C# projects. Run scripts and aliases, check your servers, see which Kubernetes pods are down and redeploy them, and let the browser repeat your test steps.
 
 ## Install
 
@@ -50,6 +50,141 @@ The Servers tab also shows the services running in Kubernetes, including cluster
 - Some kubeconfigs contain no token and start a program such as `rancher` or `kubelogin` instead. That program must be installed.
 - If SSO also guards the address in the kubeconfig, a token can't get through, and the extension says so.
 - For a proxy, use VS Code's `http.proxy` setting. The `proxy-url` field in a kubeconfig is ignored.
+
+## Browser tab (experimental)
+
+Lets the browser do the steps you repeat after every change, such as logging in and filling in a form, and shows your app's Redux store. Needs Chrome, Chromium or Edge.
+
+### Record a shortcut
+
+1. Start your app.
+2. In the Browser tab, choose **+ > Record a shortcut**. Pick your app or enter its address, and name the shortcut.
+3. A browser window opens. Do the steps you want to repeat. They appear in the Browser tab as you go.
+4. Choose **Save** in the Browser tab. Closing the window saves too, and **Cancel** throws the recording away.
+
+Passwords aren't recorded. You are asked for them when the shortcut runs.
+
+Two changes are worth making to a new recording. Click it, then choose **Edit**:
+
+- Add a last step that shows it worked, such as `{ "waitFor": "text*=Order created" }`. Otherwise it only checks that every click was possible.
+- Remove `"show": true` to run it in the background.
+
+### Run a shortcut
+
+- Press the play button. A terminal shows each step, and asks for anything that is missing. Press the stop button, or Ctrl+C in that terminal, to stop.
+- To choose the values first, click the shortcut's name and fill in its fields.
+- Or use **Debug Menu: Run Browser Shortcut…** in the Command Palette.
+- To use a key, add this to `keybindings.json`:
+
+```json
+{ "key": "ctrl+alt+o", "command": "debugMenu.runBrowserShortcut", "args": { "name": "New order", "args": { "user": "admin" } } }
+```
+
+If a step fails, you see which one, the console errors and a screenshot. **Open dev tools** shows the page as it was, even when it was hidden. Set `"devTools": true` to open them by themselves.
+
+### Choose where it runs
+
+| Setting | Where it runs |
+|---|---|
+| Neither | Hidden. Only what your app saved to its server is left afterwards |
+| `"show": true` | In a window that stays open, so you can continue from there |
+| `"connect": 9222` | In the tab that is open in your own browser |
+
+To use your own browser, start it with two extra options, then use the same number in `connect`:
+
+```
+chromium-browser --remote-debugging-port=9222 --user-data-dir="$HOME/.dev-browser" http://localhost:3000
+```
+
+Leave out `url` to continue on the page that is open. With a `url`, the page is loaded again first. The port gives every program on your computer control over that browser, so only use it with a profile for development.
+
+Otherwise shortcuts use their own browser profile, so your usual logins and extensions aren't there. Add options for it, such as `--disable-web-security`, in `debugMenu.browserArguments`.
+
+### Write a shortcut
+
+**+ > Write a shortcut** adds an example to `debugMenu.browserShortcuts` in your settings. VS Code suggests the fields as you type. A presets file can hold them too, in `browserShortcuts`.
+
+```json
+{
+	"name": "New order",
+	"url": "${server}/orders",
+	"args": [
+		{ "name": "server", "options": ["http://localhost:3000", "https://staging.example.com"], "default": "http://localhost:3000" },
+		{ "name": "user", "options": ["admin", "tester"] },
+		{ "name": "password", "secret": true }
+	],
+	"commands": [{ "command": "yarn start", "waitFor": "http://localhost:3000" }],
+	"steps": [
+		{ "ifShown": "text=Log in", "steps": [
+			{ "fill": "label=User name", "with": "${user}" },
+			{ "fill": "label=Password", "with": "${password}" },
+			{ "press": "Enter" }
+		] },
+		{ "click": "text=New order" },
+		{ "select": "label=Size", "option": "Large" },
+		{ "click": "text=Save" },
+		{ "waitFor": "text*=Order created" }
+	]
+}
+```
+
+- **Arguments** (`args`) are used as `${name}`. One without a value or `default` is asked for in the terminal, with its `options` as a list. Secret ones can be remembered in your system's password store.
+- **Commands** run first. One with `waitFor` keeps running, and is skipped when that address is already up.
+
+| Step | What it does |
+|---|---|
+| `click`, `hover` | Clicks or points at an element |
+| `fill` + `with` | Replaces the text in a field |
+| `select` + `option` | Picks from a dropdown |
+| `press` | Presses a key, such as `Enter` |
+| `waitFor`, `waitUntilGone` | Waits until an element is shown or gone |
+| `ifShown` + `steps` | Does the inner steps only if an element is shown |
+| `goto`, `wait` | Loads another address, or waits a number of seconds |
+| `loadState`, `setState`, `saveState`, `dispatch` | Works with the Redux store, see below |
+
+Elements are found in these ways:
+
+| Written as | Finds |
+|---|---|
+| `text=Save` | The element with exactly this text |
+| `text*=created` | The element with this in its text |
+| `label=Email` | The field with this label |
+| `placeholder=Search` | The field with this placeholder |
+| `testid=save` | `data-testid` and similar attributes |
+| `#list .title` | Any CSS selector |
+| `#list >> text=Edit` | The second part inside the first |
+
+Every step waits up to 10 seconds for its element, or as many as `timeout` says. Dialogs from the page are answered with OK during a run. Elements inside frames can't be reached.
+
+### Change the store
+
+Putting data straight into the Redux store is much faster than repeating the steps that create it.
+
+- **One part:** `setState` changes only the paths you name. The rest stays as it is, and children that don't exist yet are added.
+
+```json
+{ "setState": { "newChild": { "ready": true }, "orders.filter": "open", "orders.list[0].title": "Lamp" } }
+```
+
+- **A saved state:** set up your app the way you want it, choose **+ > Save store state**, and use `{ "loadState": "name" }`. This also accepts the path of a JSON file. Top-level children that aren't in the file stay as they are.
+- **An action:** `{ "dispatch": "orders/added", "payload": { "title": "Lamp" } }`
+
+Good to know:
+
+- This works with Redux Toolkit, and with plain Redux that is set up for Redux DevTools.
+- A top-level child without a reducer stays until the page reloads, but your app's actions can't change it.
+- Your server doesn't know about data that is only in the store. A saved state can stop working when the store's structure changes.
+- States can contain login tokens. They are saved outside your project, readable only by you. Remove what you don't need before sharing one.
+
+### Watch the store
+
+Choose **Watch the store** at the bottom of the Browser tab. It uses a page that is already open in the shortcuts' window or in your own browser (`debugMenu.browserPort`), and otherwise offers to open one.
+
+- Expand the tree to look around. Hover over a line and press the pin to track it. Tracked parts are listed first and are remembered for the workspace. **+** tracks a path you type, even one that doesn't exist yet.
+- Changes are marked like in Git: green **+** for added, red **−** for removed, and yellow **~** with counts for something that changed inside. A changed value shows the old line and the new one.
+- **Only changes** hides the rest. The check marks button marks everything as seen, so that only later changes show up. Loading the page again also starts over.
+
+List items with an `id` are compared by it, so adding one at the top doesn't mark the whole list. The tree is read-only and updates twice a second while it is visible.
 
 ## Options tab
 

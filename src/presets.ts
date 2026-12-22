@@ -9,6 +9,8 @@ export interface Presets {
 	shortcuts: ShortcutDef[];
 	servers: ServerDef[];
 	clusters: ClusterDef[];
+	/** Checked together with those from the settings, so that problems are shown next to them. */
+	browserShortcuts: unknown[];
 	scalars: Partial<Scalars>;
 }
 
@@ -78,7 +80,7 @@ export function normalizeAddress(value: unknown): string | undefined {
 
 /** Reads a presets file. Invalid entries are skipped and reported instead of failing the whole file. */
 export function parsePresets(text: string): { presets: Presets; problems: string[] } {
-	const presets: Presets = { aliasFiles: [], scriptLocations: [], shortcuts: [], servers: [], clusters: [], scalars: {} };
+	const presets: Presets = { aliasFiles: [], scriptLocations: [], shortcuts: [], servers: [], clusters: [], browserShortcuts: [], scalars: {} };
 	const problems: string[] = [];
 	let data: unknown;
 	try {
@@ -116,6 +118,7 @@ export function parsePresets(text: string): { presets: Presets; problems: string
 	presets.shortcuts = readList('shortcuts', toShortcut);
 	presets.servers = readList('servers', toServer);
 	presets.clusters = readList('clusters', toCluster);
+	presets.browserShortcuts = readList('browserShortcuts', v => v ?? {});
 	for (const key of SCALAR_KEYS) {
 		const value = data[key];
 		if (value === undefined) {

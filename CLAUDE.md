@@ -51,6 +51,14 @@ Red Hat Enterprise Linux is the main target, though development happens on Windo
 
 `src/kubeconfig.ts` reads kubeconfig files and gets the login, `src/kubeApi.ts` sends requests, `src/kube.ts` turns the answers into services and pods without side effects, and `src/clusters.ts` ties them together. kubectl is not used. Never log or show kubeconfig contents, and never follow redirects, since both could leak the token. `src/test/kube.test.ts` runs a small Rancher-like server; the `cluster` job in `.github/workflows/test.yml` runs `src/test/cluster` against a real kind cluster. To run those tests elsewhere, set `DEBUG_MENU_CLUSTER` to a context and `DEBUG_MENU_VIEWER` to a view-only kubeconfig, but only for a throwaway cluster: they stop and restart services in its `demo` namespace.
 
+### Browser shortcuts
+
+`src/browser/` drives Chrome, Chromium or Edge over the DevTools protocol, without a library. `definition.ts` checks shortcuts, `cdp.ts` starts or connects to a browser, `tab.ts` carries out steps, and `shortcuts.ts` ties them to VS Code. Functions in `page.ts` are sent to the page as text, so they may only use their parameters, `findAll` and `findStore`. `installStoreHook` poses as the Redux DevTools extension to reach the store. `storeWatch.ts` asks the page only for the parts of the store that are on screen (`readStore`), because stores can be very large. Values of secret arguments must never reach settings, commands, logs or messages.
+
+To add a kind of step, update `BrowserStep` in `src/shared.ts`, `STEPS` and `describeStep` in `definition.ts`, `perform` in `tab.ts`, and the schemas in `package.json` and `media/presets.schema.json`.
+
+`src/test/browser` has its own label, `browser`, and bundles `test-fixtures/browser-app`. It is skipped when no browser is installed. React and Redux are only there for that app.
+
 ### Settings and presets
 
 `src/config.ts` joins list settings across user settings, workspace settings and the presets file. For single values, a setting the user has set wins over presets. To add a single-value setting, update `Scalars` and `SCALARS` in `src/shared.ts`, `SCALAR_CHECKS` in `src/presets.ts`, `contributes.configuration` in `package.json`, and `media/presets.schema.json`.
