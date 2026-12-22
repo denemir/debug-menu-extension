@@ -29,7 +29,7 @@ suite('Real cluster', () => {
 	test('Tells healthy, crashing, missing-image and stopped services apart', async () => {
 		await until('the services', () => service('good')?.status === 'up' && service('crash')?.status === 'down'
 			&& service('no-image')?.status === 'down' && service('off')?.status === 'stopped');
-		await until('a crash loop', () => service('crash')?.pods[0].reason === 'CrashLoopBackOff');
+		await until('a crash loop', () => service('crash')?.pods[0].details.includes('It keeps crashing after it starts.'));
 		assert.ok(service('crash')!.pods[0].details.some(d => d.includes('code 3')), JSON.stringify(service('crash')));
 		assert.match(service('no-image')!.pods[0].reason, /Image/);
 		await controller.handle({ type: 'loadEvents', cluster: cluster().id, key: service('crash')!.key });

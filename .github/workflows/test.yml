@@ -49,3 +49,10 @@ jobs:
       - run: xvfb-run -a yarn test
         env:
           DEBUG_MENU_CLUSTER: kind-kind
+      - name: Show the crashing pod as Kubernetes reports it
+        if: always()
+        run: |
+          for i in 1 2 3 4 5 6; do
+            kubectl -n demo get pods -l app=crash -o jsonpath='{range .items[*].status.containerStatuses[*]}{.restartCount}{" "}{.state}{"\n"}{end}'
+            sleep 5
+          done

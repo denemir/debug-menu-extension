@@ -140,7 +140,9 @@ function readPod(pod: Resource): PodView {
 	const isBad = !metadata.deletionTimestamp && (FAILING.test(reason) || status.phase === 'Failed');
 	const isOk = status.phase === 'Succeeded' || (status.phase === 'Running' && ready === total);
 	const details = [
-		MEANING[reason] ?? (reason === 'Running' && !isOk ? 'It is running but not ready yet.' : undefined),
+		// Between restarts a pod can show its last exit, such as "Error", instead of CrashLoopBackOff
+		isBad && restarts > 0 && stuck?.state?.terminated ? MEANING.CrashLoopBackOff
+			: MEANING[reason] ?? (reason === 'Running' && !isOk ? 'It is running but not ready yet.' : undefined),
 		ended && `Last exit: ${ended.reason && ended.reason !== 'Error' ? `${ended.reason}, ` : ''}code ${ended.exitCode ?? '?'}.${MEANING[ended.reason ?? ''] ? ` ${MEANING[ended.reason ?? '']}` : ''}`,
 		ended?.message?.trim(),
 		reason !== 'CrashLoopBackOff' ? (now?.message ?? status.message ?? unscheduled?.message)?.trim() : undefined,

@@ -49,6 +49,13 @@ suite('Pods', () => {
 		assert.deepStrictEqual(crashed.details, ['It keeps crashing after it starts.', 'Last exit: OOMKilled, code 137. It ran out of memory.']);
 	});
 
+	test('Recognizes a crash loop between restarts', () => {
+		const exited = (restartCount: number) => ({ phase: 'Running', containerStatuses: [{ name: 'app', ready: false, restartCount, state: { terminated: { reason: 'Error', exitCode: 3 } } }] });
+		const details = (restarts: number) => parseWorkloads(list(deployment('a', 1, {}), pod('a', 'x', exited(restarts))))[0].pods[0].details;
+		assert.deepStrictEqual(details(4), ['It keeps crashing after it starts.', 'Last exit: code 3.']);
+		assert.deepStrictEqual(details(0), ['Last exit: code 3.']);
+	});
+
 	test('Explains pods that never started', () => {
 		const pending = { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', reason: 'Unschedulable', message: '0/3 nodes are available' }] };
 		const init = { phase: 'Pending', initContainerStatuses: [{ name: 'wait', ready: false, state: { waiting: { reason: 'ErrImagePull' } } }], containerStatuses: [{ name: 'app', state: { waiting: { reason: 'PodInitializing' } } }] };
