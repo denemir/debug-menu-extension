@@ -13,6 +13,7 @@ Uses Yarn v1 (`yarn.lock`). Several scripts call `yarn run` internally, so they 
 - `yarn compile`: type-check, lint, and bundle to `dist/`
 - `yarn watch`: run esbuild and `tsc --noEmit` in watch mode
 - `yarn package`: production bundle (minified, no sourcemaps); also runs as `vscode:prepublish`
+- `yarn install-local`: build `debug-menu.vsix` and install it in the user's own VS Code (`yarn build-vsix` only builds it)
 - `yarn check-types` / `yarn lint`: run either check alone
 - `yarn test`: run all tests in a downloaded VS Code instance; `pretest` compiles the tests, bundles, and lints first
 

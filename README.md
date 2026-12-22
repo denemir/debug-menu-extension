@@ -56,3 +56,12 @@ A full path from another machine also works when it points into a repository wit
 - The extension runs scripts from your workspace, so it only works in trusted workspaces.
 - Shell scripts and Bash aliases need Git Bash on Windows. Set `debugMenu.bashPath` if it isn't found.
 - PowerShell scripts run with the `Bypass` execution policy.
+
+## Install from source
+
+```
+yarn install
+yarn install-local
+```
+
+This builds `debug-menu.vsix` and installs it in VS Code. Run `yarn install-local` again after making changes, then run **Developer: Reload Window**. Your settings and pins are kept.

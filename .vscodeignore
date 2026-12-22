@@ -16,3 +16,5 @@ vsc-extension-quickstart.md
 CLAUDE.md
 test-fixtures/**
 .gitattributes
+local-samples/**
+*.vsix
