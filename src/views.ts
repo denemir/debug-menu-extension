@@ -44,7 +44,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 	resolveWebviewView(view: vscode.WebviewView) {
 		const controller = this.controller();
 		let tab = '';
-		const update = () => controller.setServersVisible(view.visible && tab === 'servers');
+		const update = () => {
+			controller.setServersVisible(view.visible && tab === 'servers');
+			controller.browser.store.setVisible(view.visible && tab === 'browser');
+		};
 		const connection = connect(view.webview, this.extensionUri, controller, 'sidebar', next => {
 			tab = next;
 			update();
@@ -53,6 +56,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 		view.onDidDispose(() => {
 			connection.dispose();
 			controller.setServersVisible(false);
+			controller.browser.store.setVisible(false);
 		});
 	}
 }

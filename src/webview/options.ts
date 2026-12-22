@@ -57,6 +57,8 @@ export function advancedOptions(): View {
 	const scripts = h('div', {});
 	const shortcuts = h('div', {});
 	const servers = h('div', {});
+	const clusters = h('div', {});
+	const browser = h('div', {});
 	const scalars = h('div', {});
 	const section = (title: string, help: string, ...content: Node[]) => h('section', { class: 'card' }, h('h2', {}, title), h('p', { class: 'help' }, help), ...content);
 	return {
@@ -75,6 +77,10 @@ export function advancedOptions(): View {
 				h('p', { class: 'help' }, 'A full path from someone else\'s machine also works when it points into a repository with the same layout as this one.')),
 			section('Shortcuts', 'Commands of your own that show up next to the scripts.', shortcuts, nameForm('shortcut')),
 			section('Servers', 'Addresses to watch in the Servers tab.', servers, nameForm('server')),
+			section('Servers with pods', 'Kubernetes servers to show in the Servers tab. The login stays in your kubeconfig file and is not copied into the settings.', clusters,
+				h('div', {}, h('button', { class: 'primary', onclick: () => post({ type: 'addCluster' }) }, 'Connect to pods…'))),
+			section('Browser shortcuts', 'Steps to carry out in the browser from the Browser tab.', browser,
+				h('div', {}, h('button', { class: 'primary', onclick: () => post({ type: 'browser', do: 'create' }) }, 'Write a shortcut…'))),
 			section('Behavior', 'Settings marked "Preset" come from the presets file until you change them here.', scalars)),
 		update({ options }: State) {
 			region(environment, options.environment, () => drawEnvironment(options));
@@ -83,6 +89,8 @@ export function advancedOptions(): View {
 			region(scripts, options.scriptLocations, () => drawPaths('scriptLocations', options.scriptLocations, true));
 			region(shortcuts, options.shortcuts, () => [h('ul', { class: 'entries' }, options.shortcuts.map(s => entry('shortcuts', s.name, s.origin, s.name, s.command)))]);
 			region(servers, options.servers, () => [h('ul', { class: 'entries' }, options.servers.map(s => entry('servers', s.name, s.origin, s.name, s.url)))]);
+			region(clusters, options.clusters, () => [h('ul', { class: 'entries' }, options.clusters.map(c => entry('clusters', c.name, c.origin, c.name, [c.context, c.namespace ?? 'all namespaces', c.kubeconfig].filter(Boolean).join(' / '))))]);
+			region(browser, options.browserShortcuts, () => [h('ul', { class: 'entries' }, options.browserShortcuts.map(s => entry('browserShortcuts', s.name, s.origin, s.name, `${s.steps.length} steps${s.url ? ` at ${s.url}` : ''}`)))]);
 			drawScalars(scalars, options, SCALARS);
 		},
 	};
@@ -106,7 +114,7 @@ function drawPresets({ presets }: OptionsView) {
 	];
 }
 
-function entry(list: PathList | 'shortcuts' | 'servers', key: string, origin: Origin, title: string, detail: string, isBad = false) {
+function entry(list: PathList | 'shortcuts' | 'servers' | 'clusters' | 'browserShortcuts', key: string, origin: Origin, title: string, detail: string, isBad = false) {
 	return h('li', { class: 'entry' },
 		h('div', { class: 'grow' }, h('div', { class: 'ellipsis', title }, title), h('div', { class: `ellipsis ${isBad ? 'bad' : 'muted'}`, title: detail }, detail)),
 		h('span', { class: 'origin' }, ORIGINS[origin]),

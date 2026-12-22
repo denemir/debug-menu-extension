@@ -92,6 +92,447 @@
       "default": [],
       "description": "Servers to check in the Servers tab."
     },
+    "clusters": {
+      "type": "array",
+      "default": [],
+      "description": "Kubernetes contexts to show pods from in the Servers tab.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "context"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name shown in the list."
+          },
+          "context": {
+            "type": "string",
+            "description": "A context in the kubeconfig file."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Namespace to show. Leave out for all namespaces."
+          },
+          "kubeconfig": {
+            "type": "string",
+            "description": "Kubeconfig file to use, such as one downloaded from Rancher. Defaults to ~/.kube/config."
+          }
+        }
+      }
+    },
+    "browserShortcuts": {
+      "type": "array",
+      "description": "Sets of steps to carry out in the browser, shown in the Browser tab.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "steps"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name shown in the list."
+          },
+          "url": {
+            "type": "string",
+            "description": "Address to open. Can use ${arguments}."
+          },
+          "show": {
+            "type": "boolean",
+            "default": false,
+            "description": "Run in a window that stays open afterwards, instead of hidden."
+          },
+          "connect": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Use a browser you started yourself with this --remote-debugging-port."
+          },
+          "devTools": {
+            "type": "boolean",
+            "default": false,
+            "description": "Open the dev tools on the page when a run fails."
+          },
+          "args": {
+            "type": "array",
+            "description": "Values to use as ${name}. Those without a value are asked for in the terminal.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Used as ${name}.",
+                  "pattern": "^\\w+$"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Shown when asking for it."
+                },
+                "options": {
+                  "type": "array",
+                  "description": "Choices to pick from.",
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "object"
+                    ],
+                    "required": [
+                      "label",
+                      "value"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "Shown in the list."
+                      },
+                      "value": {
+                        "type": "string",
+                        "description": "The value to use."
+                      }
+                    }
+                  }
+                },
+                "default": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "Used without asking."
+                },
+                "secret": {
+                  "type": "boolean",
+                  "description": "Hide it while typing. It can be remembered in the system's password store, never in the settings."
+                }
+              }
+            }
+          },
+          "commands": {
+            "type": "array",
+            "description": "Commands to run first, such as the one that starts your app.",
+            "items": {
+              "type": [
+                "string",
+                "object"
+              ],
+              "required": [
+                "command"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "description": "The command."
+                },
+                "cwd": {
+                  "type": "string",
+                  "description": "Folder to run in. Defaults to the workspace folder."
+                },
+                "waitFor": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "Address or port that the command starts. The command keeps running, and is skipped if this is already up."
+                },
+                "timeout": {
+                  "type": "number",
+                  "description": "How long to wait, in seconds. 180 by default."
+                }
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "description": "What to do in the page, in order.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "click": {
+                  "type": "string",
+                  "description": "Click an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "hover": {
+                  "type": "string",
+                  "description": "Move the mouse over an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "fill": {
+                  "type": "string",
+                  "description": "Enter text in a field. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "with": {
+                  "type": "string",
+                  "description": "The text to enter. Can use ${arguments}."
+                },
+                "select": {
+                  "type": "string",
+                  "description": "Pick from a dropdown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "option": {
+                  "type": "string",
+                  "description": "The choice to pick."
+                },
+                "press": {
+                  "type": "string",
+                  "description": "Press a key, such as Enter, Tab, Escape or ArrowDown."
+                },
+                "waitFor": {
+                  "type": "string",
+                  "description": "Wait until an element is shown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "waitUntilGone": {
+                  "type": "string",
+                  "description": "Wait until an element is gone. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "goto": {
+                  "type": "string",
+                  "description": "Load another address, or a path such as /orders. This reloads the app, so unsaved store data is lost."
+                },
+                "wait": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Wait this many seconds. Prefer waitFor."
+                },
+                "dispatch": {
+                  "type": "string",
+                  "description": "Dispatch a Redux action of this type."
+                },
+                "payload": {
+                  "description": "The payload of the dispatched action."
+                },
+                "loadState": {
+                  "type": "string",
+                  "description": "Put a saved state, or a JSON file, into the Redux store. Slices that it leaves out stay as they are."
+                },
+                "setState": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "description": "Put values in the Redux store and leave the rest as it is. Keys are paths, such as \"filters\" or \"orders.list[0].title\". Children that don't exist yet are added."
+                },
+                "saveState": {
+                  "type": "string",
+                  "description": "Save the Redux store under this name."
+                },
+                "ifShown": {
+                  "type": "string",
+                  "description": "Do the inner steps only if an element is shown, such as a login form. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                },
+                "within": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "How long ifShown waits, in seconds. 2 by default."
+                },
+                "timeout": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "How long to wait before giving up, in seconds. 10 by default."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Name to show instead of the usual description."
+                },
+                "steps": {
+                  "type": "array",
+                  "description": "Steps for ifShown.",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "click": {
+                        "type": "string",
+                        "description": "Click an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "hover": {
+                        "type": "string",
+                        "description": "Move the mouse over an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "fill": {
+                        "type": "string",
+                        "description": "Enter text in a field. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "with": {
+                        "type": "string",
+                        "description": "The text to enter. Can use ${arguments}."
+                      },
+                      "select": {
+                        "type": "string",
+                        "description": "Pick from a dropdown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "option": {
+                        "type": "string",
+                        "description": "The choice to pick."
+                      },
+                      "press": {
+                        "type": "string",
+                        "description": "Press a key, such as Enter, Tab, Escape or ArrowDown."
+                      },
+                      "waitFor": {
+                        "type": "string",
+                        "description": "Wait until an element is shown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "waitUntilGone": {
+                        "type": "string",
+                        "description": "Wait until an element is gone. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "goto": {
+                        "type": "string",
+                        "description": "Load another address, or a path such as /orders. This reloads the app, so unsaved store data is lost."
+                      },
+                      "wait": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Wait this many seconds. Prefer waitFor."
+                      },
+                      "dispatch": {
+                        "type": "string",
+                        "description": "Dispatch a Redux action of this type."
+                      },
+                      "payload": {
+                        "description": "The payload of the dispatched action."
+                      },
+                      "loadState": {
+                        "type": "string",
+                        "description": "Put a saved state, or a JSON file, into the Redux store. Slices that it leaves out stay as they are."
+                      },
+                      "setState": {
+                        "type": "object",
+                        "minProperties": 1,
+                        "description": "Put values in the Redux store and leave the rest as it is. Keys are paths, such as \"filters\" or \"orders.list[0].title\". Children that don't exist yet are added."
+                      },
+                      "saveState": {
+                        "type": "string",
+                        "description": "Save the Redux store under this name."
+                      },
+                      "ifShown": {
+                        "type": "string",
+                        "description": "Do the inner steps only if an element is shown, such as a login form. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                      },
+                      "within": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "How long ifShown waits, in seconds. 2 by default."
+                      },
+                      "timeout": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "How long to wait before giving up, in seconds. 10 by default."
+                      },
+                      "label": {
+                        "type": "string",
+                        "description": "Name to show instead of the usual description."
+                      },
+                      "steps": {
+                        "type": "array",
+                        "description": "Steps for ifShown.",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "click": {
+                              "type": "string",
+                              "description": "Click an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "hover": {
+                              "type": "string",
+                              "description": "Move the mouse over an element. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "fill": {
+                              "type": "string",
+                              "description": "Enter text in a field. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "with": {
+                              "type": "string",
+                              "description": "The text to enter. Can use ${arguments}."
+                            },
+                            "select": {
+                              "type": "string",
+                              "description": "Pick from a dropdown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "option": {
+                              "type": "string",
+                              "description": "The choice to pick."
+                            },
+                            "press": {
+                              "type": "string",
+                              "description": "Press a key, such as Enter, Tab, Escape or ArrowDown."
+                            },
+                            "waitFor": {
+                              "type": "string",
+                              "description": "Wait until an element is shown. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "waitUntilGone": {
+                              "type": "string",
+                              "description": "Wait until an element is gone. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "goto": {
+                              "type": "string",
+                              "description": "Load another address, or a path such as /orders. This reloads the app, so unsaved store data is lost."
+                            },
+                            "wait": {
+                              "type": "number",
+                              "minimum": 0,
+                              "description": "Wait this many seconds. Prefer waitFor."
+                            },
+                            "dispatch": {
+                              "type": "string",
+                              "description": "Dispatch a Redux action of this type."
+                            },
+                            "payload": {
+                              "description": "The payload of the dispatched action."
+                            },
+                            "loadState": {
+                              "type": "string",
+                              "description": "Put a saved state, or a JSON file, into the Redux store. Slices that it leaves out stay as they are."
+                            },
+                            "setState": {
+                              "type": "object",
+                              "minProperties": 1,
+                              "description": "Put values in the Redux store and leave the rest as it is. Keys are paths, such as \"filters\" or \"orders.list[0].title\". Children that don't exist yet are added."
+                            },
+                            "saveState": {
+                              "type": "string",
+                              "description": "Save the Redux store under this name."
+                            },
+                            "ifShown": {
+                              "type": "string",
+                              "description": "Do the inner steps only if an element is shown, such as a login form. Finds an element: text=Save, text*=part of a text, label=Name, placeholder=Search, testid=save, or a CSS selector. \"A >> B\" finds B inside A."
+                            },
+                            "within": {
+                              "type": "number",
+                              "minimum": 0,
+                              "description": "How long ifShown waits, in seconds. 2 by default."
+                            },
+                            "timeout": {
+                              "type": "number",
+                              "minimum": 0,
+                              "description": "How long to wait before giving up, in seconds. 10 by default."
+                            },
+                            "label": {
+                              "type": "string",
+                              "description": "Name to show instead of the usual description."
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "includePackageScripts": {
       "type": "boolean",
       "default": true,
@@ -161,6 +602,12 @@
       "minimum": 0,
       "default": 0,
       "description": "Seconds between server checks while the Servers tab is visible. 0 turns this off."
+    },
+    "podCheckInterval": {
+      "type": "number",
+      "minimum": 0,
+      "default": 15,
+      "description": "Seconds between pod refreshes while the Servers tab is visible. 0 turns this off."
     }
   }
 }

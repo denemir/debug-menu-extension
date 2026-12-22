@@ -19,3 +19,4 @@ test-fixtures/**
 local-samples/**
 *.vsix
 .github/**
+docs/**

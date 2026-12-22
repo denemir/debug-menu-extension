@@ -63,6 +63,10 @@ export class Runner implements vscode.Disposable {
 		this.running.get(id)?.();
 	}
 
+	exitCode(id: string): number | undefined {
+		return this.statuses[id]?.exitCode;
+	}
+
 	isRunning(id: string): boolean {
 		return this.statuses[id]?.state === 'running';
 	}

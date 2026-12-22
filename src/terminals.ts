@@ -120,8 +120,8 @@ export class CurrentTerminal implements vscode.Disposable {
 	private async find(): Promise<vscode.Terminal | undefined> {
 		for (const terminal of this.recent) {
 			const processId = await terminal.processId;
-			// Terminals that belong to tasks don't accept input
-			if (terminal.exitStatus === undefined && !(processId !== undefined && this.taskProcesses.has(processId))) {
+			// Terminals that belong to tasks or show logs don't accept input
+			if (!('pty' in terminal.creationOptions) && terminal.exitStatus === undefined && !(processId !== undefined && this.taskProcesses.has(processId))) {
 				return terminal;
 			}
 		}

@@ -1,4 +1,5 @@
 import { State, ToHost } from '../shared';
+import { browserTab } from './browserTab';
 import { h, icon } from './dom';
 import { debugTab } from './debugTab';
 import { advancedOptions, basicOptions } from './options';
@@ -6,11 +7,11 @@ import { serversTab } from './serversTab';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToHost): void; getState(): UiState | undefined; setState(state: UiState): void };
 
-export interface UiState { tab: string; search: string; collapsed: string[]; hiddenKinds: string[] }
+export interface UiState { tab: string; search: string; collapsed: string[]; hiddenKinds: string[]; podSearch: string; onlyProblems: boolean; storeOpen: string[]; onlyStoreChanges: boolean }
 
 const vscode = acquireVsCodeApi();
 export const post = (message: ToHost) => vscode.postMessage(message);
-export const ui: UiState = { tab: 'debug', search: '', collapsed: ['details'], hiddenKinds: [], ...vscode.getState() };
+export const ui: UiState = { tab: 'debug', search: '', collapsed: ['details'], hiddenKinds: [], podSearch: '', onlyProblems: false, storeOpen: ['all|'], onlyStoreChanges: false, ...vscode.getState() };
 export function saveUi(change: Partial<UiState>) {
 	Object.assign(ui, change);
 	vscode.setState(ui);
@@ -26,6 +27,7 @@ function sidebar(): View {
 	const tabs = [
 		{ id: 'debug', label: 'Debug', icon: 'debug-alt', view: debugTab() },
 		{ id: 'servers', label: 'Servers', icon: 'server', view: serversTab() },
+		{ id: 'browser', label: 'Browser', icon: 'globe', view: browserTab() },
 		{ id: 'options', label: 'Options', icon: 'settings-gear', view: basicOptions() },
 	];
 	const buttons = tabs.map(tab => h('button', {

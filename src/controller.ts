@@ -2,6 +2,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Action, listActions } from './actions';
+import { BrowserShortcuts } from './browser/shortcuts';
+import { StoreWatch } from './browser/storeWatch';
+import { Clusters } from './clusters';
 import { addNamed, addPath, exportPresets, loadOptions, pathContext, removeEntry, setPresetsFile, setScalar } from './config';
 import { commonAliasFiles, isEnvironment, setEnvironment } from './environment';
 import { readBranch, readFileHistory } from './git';
@@ -22,6 +25,8 @@ const AREA = 'area';
 export class Controller implements vscode.Disposable {
 	readonly runner = new Runner();
 	private readonly currentTerminal: CurrentTerminal;
+	readonly clusters: Clusters;
+	readonly browser: BrowserShortcuts;
 	state: State;
 
 	private readonly updated = new vscode.EventEmitter<Partial<State>>();
@@ -41,11 +46,14 @@ export class Controller implements vscode.Disposable {
 	private reloads = 0;
 	private contextReads = 0;
 
-	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void, extensionPath: string) {
+	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void, extensionPath: string, secrets: vscode.SecretStorage, storage: string) {
 		this.currentTerminal = new CurrentTerminal(this.runner, path.join(extensionPath, 'media', 'run-alias.sh').replace(/\\/g, '/'));
+		this.clusters = new Clusters(this.runner, memento, clusters => this.update({ clusters }));
+		this.browser = new BrowserShortcuts(this.runner, secrets, storage, new StoreWatch(memento, store => this.update({ store })), browser => this.update({ browser }));
 		this.state = {
 			context: { hasWorkspace: false, projects: [] },
-			groups: [], runs: {}, actions: [], servers: [], aliasSaves: 0,
+			groups: [], runs: {}, actions: [], servers: [], clusters: [], aliasSaves: 0, browser: { results: {}, states: [], remembered: [] },
+			store: { pins: memento.get<string[]>('storePins', []), tracked: [] },
 			options: loadOptions(),
 			pins: memento.get<string[]>(PINS, []),
 			area: memento.get<State['area']>(AREA, 'all'),
@@ -61,7 +69,7 @@ export class Controller implements vscode.Disposable {
 			}
 		};
 		this.subscriptions.push(
-			this.runner, this.currentTerminal, this.updated, projectFiles, gitFiles,
+			this.runner, this.currentTerminal, this.clusters, this.browser, this.updated, projectFiles, gitFiles,
 			projectFiles.onDidChange(onProjectFile), projectFiles.onDidCreate(onProjectFile), projectFiles.onDidDelete(onProjectFile),
 			gitFiles.onDidChange(context), gitFiles.onDidCreate(context), gitFiles.onDidDelete(context),
 			this.runner.onDidChange(runs => {
@@ -94,6 +102,8 @@ export class Controller implements vscode.Disposable {
 			groups: groups.map((group): GroupView => ({ ...group, items: group.items.map(({ execution: _, source: __, alias: ___, ...item }) => item) })),
 			servers: listServers(options, projects, this.state.servers),
 		});
+		this.clusters.configure(options);
+		await this.browser.configure(options);
 		this.watchSources();
 		this.scheduleServerChecks();
 		await this.refreshContext();
@@ -189,6 +199,7 @@ export class Controller implements vscode.Disposable {
 			void this.checkServers();
 		}
 		this.serversVisible = visible;
+		this.clusters.setVisible(visible);
 		this.scheduleServerChecks();
 	}
 
@@ -243,6 +254,14 @@ export class Controller implements vscode.Disposable {
 		const picked = await vscode.window.showQuickPick(picks, { placeHolder: 'Run a script, alias or shortcut', matchOnDescription: true });
 		if (picked?.id) {
 			await this.run(picked.id);
+		}
+	}
+
+	async runBrowser(name?: string, args: Record<string, string> = {}): Promise<void> {
+		const { browserShortcuts, scalars } = this.state.options;
+		const picked = name ?? (await vscode.window.showQuickPick(browserShortcuts.map(s => ({ label: s.name, description: s.url })), { placeHolder: 'Run a browser shortcut' }))?.label;
+		if (picked) {
+			await this.browser.run(picked, args, scalars.confirmBeforeRun, scalars.revealTerminal);
 		}
 	}
 
@@ -392,6 +411,36 @@ export class Controller implements vscode.Disposable {
 				}
 				return;
 			}
+			case 'addCluster': return this.clusters.add();
+			case 'renewCluster': return this.clusters.renew(message.id);
+			case 'loadCluster': return this.clusters.load(message.id);
+			case 'workload': return this.clusters.act(message.cluster, message.key, message.action, this.state.options.scalars.confirmBeforeRun);
+			case 'loadEvents': return this.clusters.loadEvents(message.cluster, message.key);
+			case 'podLogs': return this.clusters.logs(message.cluster, message.key, message.pod, message.previous);
+			case 'runBrowser': return this.runBrowser(message.name, message.args);
+			case 'browser': switch (message.do) {
+				case 'record': return this.browser.record(this.state.servers);
+				case 'saveRecording': return this.browser.stopRecording(true);
+				case 'cancelRecording': return this.browser.stopRecording(false);
+				case 'create': return this.browser.create(this.state.servers);
+				case 'saveState': return this.browser.saveState();
+				case 'watchStore': return this.browser.watchStore(this.state.servers);
+				case 'stopStore': return this.browser.store.stop();
+				case 'resetStore': return this.browser.store.reset();
+				case 'trackPath': return this.browser.trackPath();
+			}
+			 
+			case 'storeView': return this.browser.store.setView(message.open, message.onlyChanges);
+			case 'storePin': return this.browser.store.pin(message.path);
+			case 'browserItem': switch (message.do) {
+				case 'edit': return this.browser.edit(message.name, this.state.options.presets.path);
+				case 'devTools': return this.browser.openDevTools(message.name);
+				case 'screenshot': return this.browser.openScreenshot(message.name);
+				case 'forget': return this.browser.forgetSecrets(message.name);
+				case 'openState': return this.browser.openState(message.name);
+				case 'deleteState': return this.browser.deleteState(message.name);
+			}
+			 
 			case 'browsePath': return this.browsePath(message.list);
 			case 'addPath': return message.value.trim() ? addPath(message.list, message.value.trim()) : undefined;
 			case 'addShortcut': {

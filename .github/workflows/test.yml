@@ -17,7 +17,9 @@ jobs:
       - name: Install VS Code's system libraries
         run: >
           dnf install -y git tar xz which zsh procps-ng xorg-x11-server-Xvfb xorg-x11-xauth nss atk at-spi2-atk at-spi2-core cups-libs
-          gtk3 alsa-lib libdrm mesa-libgbm libxkbcommon libxkbfile libsecret libXcomposite libXdamage libXrandr
+          gtk3 alsa-lib libdrm mesa-libgbm libxkbcommon libxkbfile libsecret libXcomposite libXdamage libXrandr epel-release
+      - name: Install Chromium for the browser shortcuts
+        run: dnf install -y chromium
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -26,3 +28,46 @@ jobs:
       - run: npm install -g yarn@1.22.22
       - run: yarn install --frozen-lockfile
       - run: xvfb-run -a yarn test
+        env:
+          # Chromium's sandbox doesn't work for root in a container
+          DEBUG_MENU_BROWSER_ARGS: --no-sandbox
+
+  cluster:
+    name: Pods on a real Kubernetes cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Start a throwaway cluster with services in different states
+        run: |
+          kind create cluster --wait 120s
+          kubectl create namespace demo
+          kubectl -n demo create deployment good --image=registry.k8s.io/pause:3.10 --replicas=2
+          kubectl -n demo create deployment off --image=registry.k8s.io/pause:3.10 --replicas=0
+          kubectl -n demo create deployment no-image --image=registry.k8s.io/does-not-exist:1
+          kubectl -n demo create deployment crash --image=registry.k8s.io/e2e-test-images/busybox:1.29-4 -- sh -c 'echo failing on purpose; exit 3'
+      - name: Make a kubeconfig for an account that may only look
+        run: |
+          kubectl -n demo create serviceaccount viewer
+          kubectl -n demo create rolebinding viewer --clusterrole=view --serviceaccount=demo:viewer
+          F=viewer.yaml
+          kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt
+          kubectl config --kubeconfig=$F set-cluster test --embed-certs --certificate-authority=ca.crt --server="$(kubectl config view -o jsonpath='{.clusters[0].cluster.server}')"
+          kubectl config --kubeconfig=$F set-credentials viewer --token="$(kubectl -n demo create token viewer)"
+          kubectl config --kubeconfig=$F set-context viewer --cluster=test --user=viewer
+      - run: npm install -g yarn@1.22.22
+      - run: yarn install --frozen-lockfile
+      - run: xvfb-run -a yarn test
+        env:
+          DEBUG_MENU_CLUSTER: kind-kind
+          DEBUG_MENU_VIEWER: ${{ github.workspace }}/viewer.yaml
+      - name: Show the crashing pod as Kubernetes reports it
+        if: always()
+        run: |
+          for i in 1 2 3 4 5 6; do
+            kubectl -n demo get pods -l app=crash -o jsonpath='{range .items[*].status.containerStatuses[*]}{.restartCount}{" "}{.state}{"\n"}{end}'
+            sleep 5
+          done
