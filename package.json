@@ -14,7 +14,9 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -225,6 +227,19 @@
             "The folder the script is in"
           ],
           "description": "Where scripts run from."
+        },
+        "debugMenu.aliasTerminal": {
+          "type": "string",
+          "enum": [
+            "current",
+            "new"
+          ],
+          "default": "current",
+          "enumDescriptions": [
+            "The terminal you last used, in the folder it is in",
+            "A separate terminal that starts in the workspace folder"
+          ],
+          "description": "Where aliases run."
         },
         "debugMenu.revealTerminal": {
           "type": "string",

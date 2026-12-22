@@ -41,7 +41,7 @@ There are two separate build outputs:
 - `Controller` (`src/controller.ts`) owns a single `State` object, defined in `src/shared.ts`. It fires partial updates, and `src/views.ts` forwards them to every open webview. The sidebar and the full options window are the same bundle, switched by `data-view` on `<body>`.
 - Webviews only send `ToHost` messages. They refer to runnable items by ID and never send a command to run: the `execution` stays on the host, in `Item` (`src/sources.ts`).
 - `region()` in `src/webview/dom.ts` redraws a part of the page only when its data changes. Anything a drawing function reads must be included in the data passed to it.
-- Items run as VS Code tasks (`src/runner.ts`), which provides the terminal, exit code and stop button. Shell scripts and aliases need Git Bash on Windows; aliases run through an interactive shell that sources their file.
+- Items run as VS Code tasks (`src/runner.ts`), which provides the terminal, exit code and stop button. Shell scripts and aliases need Git Bash on Windows; aliases run through an interactive shell that sources their file. By default (`aliasTerminal: current`) aliases skip tasks and are typed into the user's last-used terminal by `src/terminals.ts`, which must never type into a busy terminal. The extension activates on startup so that it can track which terminals are busy.
 
 ### Settings and presets
 

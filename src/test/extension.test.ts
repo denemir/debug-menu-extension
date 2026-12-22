@@ -6,6 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import type { Controller } from '../controller';
+import { findBash } from '../runner';
 import { checkServer } from '../servers';
 
 async function until(what: string, check: () => unknown) {
@@ -24,9 +25,16 @@ suite('Extension in the sample workspace', () => {
 	const root = () => vscode.workspace.workspaceFolders![0].uri.fsPath;
 	const items = () => controller.state.groups.flatMap(g => g.items);
 	const find = (name: string) => items().find(i => i.name === name) ?? assert.fail(`No item named ${name}`);
+	const setAliasTerminal = async (value: 'current' | 'new') => {
+		await controller.handle({ type: 'setScalar', key: 'aliasTerminal', value });
+		await until('the setting', () => controller.state.options.scalars.aliasTerminal === value);
+	};
 	const runToEnd = async (id: string, args?: string) => {
+		let started = false;
+		const listener = controller.runner.onDidChange(runs => started ||= runs[id]?.state === 'running');
 		await controller.handle({ type: 'run', id, args });
-		await until(`${id} to end`, () => controller.state.runs[id] && controller.state.runs[id].state !== 'running');
+		await until(`${id} to end`, () => started && controller.state.runs[id].state !== 'running');
+		listener.dispose();
 		return controller.state.runs[id];
 	};
 
@@ -61,12 +69,52 @@ suite('Extension in the sample workspace', () => {
 		assert.deepStrictEqual(args, ['two words', '$HOME']);
 	});
 
-	test('Runs aliases and functions from an alias file', async () => {
+	test('Runs aliases and functions in their own terminal', async () => {
+		await setAliasTerminal('new');
 		const out = path.join(temp, 'alias.txt').replace(/\\/g, '/');
 		assert.strictEqual((await runToEnd(find('mark').id, `"from function" "${out}"`)).state, 'ok');
 		assert.strictEqual(fs.readFileSync(out, 'utf8').trim(), 'from function');
 		assert.strictEqual((await runToEnd(find('greet').id, `there > "${out}"`)).state, 'ok');
 		assert.strictEqual(fs.readFileSync(out, 'utf8').trim(), 'hello there');
+		await setAliasTerminal('current');
+	});
+
+	const runInTerminal = async (name: string, shellPath: string, folder: string) => {
+		const cwd = path.join(temp, folder);
+		fs.mkdirSync(cwd);
+		const terminal = vscode.window.createTerminal({ name, shellPath, cwd });
+		terminal.show();
+		await until(`${name} to start`, () => terminal.shellIntegration && vscode.window.activeTerminal === terminal);
+		const count = vscode.window.terminals.length;
+		const { id } = find('mark');
+		// The second run uses the already loaded alias file
+		for (const text of ['one', "it's two"]) {
+			assert.deepStrictEqual(await runToEnd(id, `"${text}" out.txt`), { state: 'ok', exitCode: 0 });
+			assert.strictEqual(fs.readFileSync(path.join(cwd, 'out.txt'), 'utf8').trim(), text);
+		}
+		assert.strictEqual(vscode.window.terminals.length, count);
+		return terminal;
+	};
+
+	test('Runs aliases in the current terminal and folder', async () => {
+		const terminal = await runInTerminal('Bash', findBash(), 'bash');
+		// A finished script's terminal takes focus, but aliases still go to the user's own terminal
+		await runToEnd(find('fail.sh').id);
+		await runToEnd(find('mark').id, 'three out.txt');
+		assert.strictEqual(fs.readFileSync(path.join(temp, 'bash', 'out.txt'), 'utf8').trim(), 'three');
+
+		// A busy terminal is left alone until the user answers
+		terminal.sendText('sleep 4');
+		await new Promise(resolve => setTimeout(resolve, 1000));
+		void controller.handle({ type: 'run', id: find('mark').id, args: 'four out.txt' });
+		await new Promise(resolve => setTimeout(resolve, 4500));
+		assert.strictEqual(fs.readFileSync(path.join(temp, 'bash', 'out.txt'), 'utf8').trim(), 'three');
+		await vscode.commands.executeCommand('notifications.clearAll');
+		terminal.dispose();
+	});
+
+	(process.platform === 'win32' ? test : test.skip)('Runs Bash aliases from a PowerShell terminal', async () => {
+		(await runInTerminal('PowerShell', 'powershell.exe', 'powershell')).dispose();
 	});
 
 	test('Reports the exit code of a failed script', async () => {

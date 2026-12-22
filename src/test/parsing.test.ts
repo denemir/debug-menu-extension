@@ -8,6 +8,7 @@ import { parseStatus } from '../git';
 import { PathContext, resolvePath, shortLabel, toPortable } from '../paths';
 import { normalizeAddress, parsePresets } from '../presets';
 import { guessArea } from '../project';
+import { aliasLine, AliasSource, shellFamily } from '../terminals';
 
 suite('Aliases', () => {
 	const names = (text: string, shell: Parameters<typeof parseAliases>[1]) => parseAliases(text, shell).map(a => [a.name, a.detail]);
@@ -26,6 +27,17 @@ suite('Aliases', () => {
 
 	test('JSON aliases', () => {
 		assert.deepStrictEqual(names('{"aliases": {"up": "docker compose up", "bad": 1}}', 'json'), [['up', 'docker compose up']]);
+	});
+
+	test('Lines typed into the current terminal', () => {
+		const alias: AliasSource = { file: 'C:\\my files\\a.sh', shell: 'bash', name: 'gs', detail: 'git status' };
+		const line = (family: Parameters<typeof aliasLine>[2], loaded = false, args = '') => aliasLine(alias, args, family, loaded, 'L.sh', () => 'B.exe');
+		assert.strictEqual(line('posix', false, "it's"), ". 'C:/my files/a.sh'; eval 'gs it'\\''s'");
+		assert.strictEqual(line('posix', true, '-s'), 'gs -s');
+		assert.strictEqual(line('powershell', true, '"a b"'), "& 'B.exe' -i 'L.sh' 'C:/my files/a.sh' 'gs' 'a b'");
+		assert.strictEqual(line('cmd'), '"B.exe" -i "L.sh" "C:/my files/a.sh" "gs"');
+		assert.strictEqual(shellFamily('C:\\Windows\\powershell.exe'), 'powershell');
+		assert.strictEqual(shellFamily('python'), undefined);
 	});
 
 	test('Arguments keep quoted text together', () => {

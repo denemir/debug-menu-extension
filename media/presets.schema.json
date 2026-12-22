@@ -135,6 +135,19 @@
       ],
       "description": "Where scripts run from."
     },
+    "aliasTerminal": {
+      "type": "string",
+      "enum": [
+        "current",
+        "new"
+      ],
+      "default": "current",
+      "enumDescriptions": [
+        "The terminal you last used, in the folder it is in",
+        "A separate terminal that starts in the workspace folder"
+      ],
+      "description": "Where aliases run."
+    },
     "revealTerminal": {
       "type": "string",
       "enum": [

@@ -27,6 +27,50 @@ export function iconButton(name: string, label: string, onclick: (e: Event) => v
 	return h('button', { class: `icon-button ${extra}`, title: label, 'aria-label': label, 'data-key': key, onclick }, icon(name));
 }
 
+/** An icon button that opens a small menu below it. */
+export function menuButton(name: string, label: string, items: { label: string; icon: string; run: () => void }[]) {
+	const setOpen = (open: boolean) => {
+		menu.hidden = !open;
+		button.setAttribute('aria-expanded', String(open));
+	};
+	const entries = items.map(item => h('button', {
+		role: 'menuitem', tabindex: -1, onclick: () => {
+			setOpen(false);
+			button.focus();
+			item.run();
+		},
+	}, icon(item.icon), item.label));
+	const menu = h('div', { class: 'menu', role: 'menu', hidden: true }, entries);
+	const button = h('button', {
+		class: 'icon-button', title: label, 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
+			setOpen(!!menu.hidden);
+			if (!menu.hidden) {
+				entries[0].focus();
+			}
+		},
+	}, icon(name), icon('chevron-down', 'small'));
+	const el = h('div', {
+		class: 'menu-button',
+		onkeydown: (e: KeyboardEvent) => {
+			const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+			if (e.key === 'Escape' && !menu.hidden) {
+				setOpen(false);
+				button.focus();
+			} else if (step && !menu.hidden) {
+				e.preventDefault();
+				const at = entries.indexOf(document.activeElement as HTMLButtonElement);
+				entries[(at + step + entries.length) % entries.length].focus();
+			}
+		},
+		onfocusout: (e: FocusEvent) => {
+			if (!el.contains(e.relatedTarget as Node | null)) {
+				setOpen(false);
+			}
+		},
+	}, button, menu);
+	return { el };
+}
+
 const rendered = new WeakMap<Element, string>();
 
 /** Redraws a region only when its data has changed, keeping keyboard focus and typed text where they were. */

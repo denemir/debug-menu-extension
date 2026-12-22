@@ -1,5 +1,5 @@
 import { Area, AreaFilter, GroupView, ItemView, Kind, RunStatus, State } from '../shared';
-import { h, icon, iconButton, region } from './dom';
+import { h, icon, iconButton, menuButton, region } from './dom';
 import { post, refresh, saveUi, ui, View } from './main';
 
 const KINDS: Record<Kind, { letter: string; label: string; plural: string }> = {
@@ -45,6 +45,11 @@ export function debugTab(): View {
 			}
 		},
 	});
+
+	const add = menuButton('add', 'Add scripts or aliases', [
+		{ label: 'Add script folder…', icon: 'folder', run: () => post({ type: 'browsePath', list: 'scriptLocations' }) },
+		{ label: 'Add alias file…', icon: 'symbol-key', run: () => post({ type: 'browsePath', list: 'aliasFiles' }) },
+	]);
 
 	function visibleGroups(s: State): GroupView[] {
 		const words = ui.search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -135,9 +140,10 @@ export function debugTab(): View {
 	}
 
 	return {
-		el: h('div', {}, context, area, actions, h('div', { class: 'search' }, search), kinds, list),
+		el: h('div', {}, context, area, actions, h('div', { class: 'search' }, search, add.el), kinds, list),
 		update(s) {
 			state = s;
+			add.el.hidden = !s.groups.length; // The empty list has its own buttons
 			const detailsOpen = !ui.collapsed.includes('details');
 			region(context, [s.context, detailsOpen], () => drawContext(s, detailsOpen));
 			region(area, [isMixed(s), s.area], () => [isMixed(s) && areaFilter(s.area)]);

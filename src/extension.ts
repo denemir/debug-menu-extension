@@ -5,7 +5,7 @@ import { OptionsPanel, SidebarProvider } from './views';
 /** Returns the controller so that tests can inspect the running extension. */
 export function activate(context: vscode.ExtensionContext): Controller {
 	const options = new OptionsPanel(context.extensionUri, () => controller);
-	const controller = new Controller(context.workspaceState, () => options.show());
+	const controller = new Controller(context.workspaceState, () => options.show(), context.extensionPath);
 
 	const command = (id: string, run: () => unknown) => vscode.commands.registerCommand(`debugMenu.${id}`, run);
 	context.subscriptions.push(

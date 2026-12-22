@@ -55,6 +55,8 @@ A full path from another machine also works when it points into a repository wit
 
 - The extension runs scripts from your workspace, so it only works in trusted workspaces.
 - Shell scripts and Bash aliases need Git Bash on Windows. Set `debugMenu.bashPath` if it isn't found.
+- Aliases run in the terminal you last used, so they act on the folder it is in. If it is busy, you are asked first. Change this with **Run aliases in** in the options. An alias that changes folder only moves the terminal when both use the same kind of shell.
+- With no folder open, VS Code can only run scripts in your home folder.
 - PowerShell scripts run with the `Bypass` execution policy.
 
 ## Install from source

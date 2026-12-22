@@ -22,6 +22,7 @@ const SCALAR_CHECKS: Record<keyof Scalars, (v: unknown) => boolean> = {
 	confirmBeforeRun: v => typeof v === 'boolean',
 	scriptExtensions: isStringList,
 	scriptCwd: v => v === 'workspace' || v === 'script',
+	aliasTerminal: v => v === 'current' || v === 'new',
 	revealTerminal: v => v === 'always' || v === 'silent' || v === 'never',
 	serverCheckInterval: v => typeof v === 'number' && Number.isFinite(v) && v >= 0,
 };

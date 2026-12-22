@@ -7,10 +7,11 @@ import { readBranch, readFileHistory } from './git';
 import { relativeInside } from './paths';
 import { isValidScalar, PRESETS_FILE, toServer, toShortcut } from './presets';
 import { areaOfFile, findProjects, findSolutions, Project, projectOf } from './project';
-import { Runner, Runnable } from './runner';
+import { Runner } from './runner';
 import { checkServer, listServers } from './servers';
 import { ActionView, FileView, GroupView, PathList, State, ToHost } from './shared';
 import { Group, Item, loadGroups } from './sources';
+import { CurrentTerminal } from './terminals';
 
 const PINS = 'pins';
 const AREA = 'area';
@@ -18,6 +19,7 @@ const AREA = 'area';
 /** Holds the state behind every open view, keeps it up to date, and carries out what the views ask for. */
 export class Controller implements vscode.Disposable {
 	readonly runner = new Runner();
+	private readonly currentTerminal: CurrentTerminal;
 	state: State;
 
 	private readonly updated = new vscode.EventEmitter<Partial<State>>();
@@ -37,7 +39,8 @@ export class Controller implements vscode.Disposable {
 	private reloads = 0;
 	private contextReads = 0;
 
-	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void) {
+	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void, extensionPath: string) {
+		this.currentTerminal = new CurrentTerminal(this.runner, path.join(extensionPath, 'media', 'run-alias.sh').replace(/\\/g, '/'));
 		this.state = {
 			context: { hasWorkspace: false, projects: [] },
 			groups: [], runs: {}, actions: [], servers: [],
@@ -56,7 +59,7 @@ export class Controller implements vscode.Disposable {
 			}
 		};
 		this.subscriptions.push(
-			this.runner, this.updated, projectFiles, gitFiles,
+			this.runner, this.currentTerminal, this.updated, projectFiles, gitFiles,
 			projectFiles.onDidChange(onProjectFile), projectFiles.onDidCreate(onProjectFile), projectFiles.onDidDelete(onProjectFile),
 			gitFiles.onDidChange(context), gitFiles.onDidCreate(context), gitFiles.onDidDelete(context),
 			this.runner.onDidChange(runs => {
@@ -86,7 +89,7 @@ export class Controller implements vscode.Disposable {
 		this.groups = groups;
 		this.update({
 			options,
-			groups: groups.map((group): GroupView => ({ ...group, items: group.items.map(({ execution: _, source: __, ...item }) => item) })),
+			groups: groups.map((group): GroupView => ({ ...group, items: group.items.map(({ execution: _, source: __, alias: ___, ...item }) => item) })),
 			servers: listServers(options, projects, this.state.servers),
 		});
 		this.watchSources();
@@ -206,10 +209,24 @@ export class Controller implements vscode.Disposable {
 		}
 	}
 
-	private async start(item: Runnable, args: string) {
-		const { confirmBeforeRun, revealTerminal } = this.state.options.scalars;
+	private async start(item: Item, args: string) {
+		const { confirmBeforeRun, revealTerminal, aliasTerminal } = this.state.options.scalars;
 		if (confirmBeforeRun && await vscode.window.showWarningMessage(`Run "${item.name}"?`, { modal: true }, 'Run') !== 'Run') {
 			return;
+		}
+		if (item.alias && aliasTerminal === 'current' && !this.runner.isRunning(item.id)
+			&& await this.currentTerminal.run(item.id, item.alias, args, revealTerminal !== 'never')) {
+			return;
+		}
+		if (!vscode.workspace.workspaceFolders?.length) {
+			const [open, home] = ['Open Folder…', 'Run in Home Folder'];
+			const picked = await vscode.window.showWarningMessage('No folder is open in this window, so VS Code can only run this in your home folder.', open, home);
+			if (picked === open) {
+				await vscode.commands.executeCommand('vscode.openFolder');
+			}
+			if (picked !== home) {
+				return;
+			}
 		}
 		await this.runner.run(item, args, revealTerminal);
 	}

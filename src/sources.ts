@@ -5,11 +5,13 @@ import { pathContext } from './config';
 import { relativeInside, resolvePath, shortLabel } from './paths';
 import { guessArea, packageManager, Project } from './project';
 import { aliasExecution, commandExecution, Execution, scriptExecution, shellExecution } from './runner';
+import { AliasSource } from './terminals';
 import { GroupView, ItemView, OptionsView, Origin, PathEntryView } from './shared';
 
 export interface Item extends ItemView {
 	execution: Execution;
 	source?: { file: string; line: number };
+	alias?: AliasSource;
 }
 
 export interface Group extends GroupView { items: Item[] }
@@ -80,6 +82,7 @@ async function loadAliasFile(entry: PathEntryView): Promise<Group> {
 			area: guessArea(alias.detail, relativePath(file)),
 			openable: true,
 			source: { file, line: alias.line },
+			alias: { file, shell, name: alias.name, detail: alias.detail },
 			execution: aliasExecution(file, shell, alias.name, alias.detail, cwd),
 		}));
 	} catch (e) {

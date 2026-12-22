@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { AliasShell, splitArgs } from './aliases';
@@ -14,7 +15,7 @@ const isWindows = process.platform === 'win32';
 
 /** Runs items as VS Code tasks, which gives each one its own terminal, an exit code and a way to stop it. */
 export class Runner implements vscode.Disposable {
-	private readonly running = new Map<string, vscode.TaskExecution>();
+	private readonly running = new Map<string, () => void>();
 	private readonly statuses: Record<string, RunStatus> = {};
 	private readonly changed = new vscode.EventEmitter<Record<string, RunStatus>>();
 	readonly onDidChange = this.changed.event;
@@ -23,20 +24,21 @@ export class Runner implements vscode.Disposable {
 	constructor() {
 		this.subscriptions = [
 			this.changed,
-			vscode.tasks.onDidEndTaskProcess(e => {
-				const state = e.exitCode === undefined ? 'stopped' : e.exitCode === 0 ? 'ok' : 'failed';
-				this.finish(e.execution, { state, exitCode: e.exitCode });
-			}),
+			vscode.tasks.onDidEndTaskProcess(e => this.endTask(e.execution, e.exitCode)),
 			// Covers tasks that end without ever starting a process
-			vscode.tasks.onDidEndTask(e => this.finish(e.execution, { state: 'stopped' })),
+			vscode.tasks.onDidEndTask(e => this.endTask(e.execution)),
 		];
 	}
 
 	async run(item: Runnable, args: string, reveal: Scalars['revealTerminal']): Promise<void> {
-		if (this.statuses[item.id]?.state === 'running') {
+		if (this.isRunning(item.id)) {
 			return;
 		}
 		const execution = item.execution(args.trim());
+		if (!vscode.workspace.workspaceFolders?.length) {
+			// VS Code only allows the home folder when no folder is open
+			execution.options = { ...execution.options, cwd: os.homedir() };
+		}
 		const scope = vscode.workspace.workspaceFolders?.[0] ?? vscode.TaskScope.Workspace;
 		const task = new vscode.Task({ type: TASK_TYPE, id: item.id }, scope, item.name, 'Debug Menu', execution, []);
 		task.presentationOptions = {
@@ -48,8 +50,8 @@ export class Runner implements vscode.Disposable {
 		this.set(item.id, { state: 'running' });
 		try {
 			const started = await vscode.tasks.executeTask(task);
-			if (this.statuses[item.id].state === 'running') {
-				this.running.set(item.id, started);
+			if (this.isRunning(item.id)) {
+				this.running.set(item.id, () => started.terminate());
 			}
 		} catch (e) {
 			this.set(item.id, { state: 'failed' });
@@ -58,14 +60,30 @@ export class Runner implements vscode.Disposable {
 	}
 
 	stop(id: string): void {
-		this.running.get(id)?.terminate();
+		this.running.get(id)?.();
 	}
 
-	private finish(execution: vscode.TaskExecution, status: RunStatus) {
-		const { type, id } = execution.task.definition;
-		if (type === TASK_TYPE && this.statuses[id]?.state === 'running') {
+	isRunning(id: string): boolean {
+		return this.statuses[id]?.state === 'running';
+	}
+
+	/** Marks an item as running when something other than a task runs it. */
+	begin(id: string, stop: () => void): void {
+		this.running.set(id, stop);
+		this.set(id, { state: 'running' });
+	}
+
+	end(id: string, exitCode?: number): void {
+		if (this.isRunning(id)) {
 			this.running.delete(id);
-			this.set(id, status);
+			this.set(id, { state: exitCode === undefined ? 'stopped' : exitCode === 0 ? 'ok' : 'failed', exitCode });
+		}
+	}
+
+	private endTask(execution: vscode.TaskExecution, exitCode?: number) {
+		const { type, id } = execution.task.definition;
+		if (type === TASK_TYPE) {
+			this.end(id, exitCode);
 		}
 	}
 
@@ -103,8 +121,8 @@ export function findBash(): string {
 	return found;
 }
 
-const powershell = isWindows ? 'powershell.exe' : 'pwsh';
-const powershellArgs = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
+export const powershell = isWindows ? 'powershell.exe' : 'pwsh';
+export const powershellArgs = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
 
 export function scriptExecution(file: string, cwd: string): Execution {
 	return args => {
