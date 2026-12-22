@@ -12,6 +12,8 @@ Needs VS Code 1.150 or newer. To build it yourself, see [Install from source](#i
 
 ## Debug tab
 
+<img src="docs/screenshots/debug-tab.png" alt="The Debug tab, with the current branch and a searchable list of aliases and scripts" width="320">
+
 - **Branch and file details:** the current branch, uncommitted changes, and the open file's problems, project and last change. Click it for more.
 - **Quick actions:** type-check, lint or test the current file, debug in the browser, `dotnet` build, test and watch, insert a log line, and find leftover debug statements. Only the ones that fit your project are shown.
 - **Alias editing:** press **+** next to an alias file to add an alias, or open an alias and choose **Edit**. You see the old and new line before a change is saved, unless you turn off **Confirm alias changes**. Functions and multi-line aliases can be edited in the file itself.
@@ -27,6 +29,8 @@ Needs VS Code 1.150 or newer. To build it yourself, see [Install from source](#i
 When a workspace has both frontend and backend projects, a filter lets you show one or the other.
 
 ## Servers tab
+
+<img src="docs/screenshots/servers-tab.png" alt="The Servers tab, with a dev server that is not running and the button to connect to pods" width="320">
 
 Shows whether your servers are up. Dev servers are detected from `launchSettings.json`, Vite config and `package.json`. Add others by URL, by port, or as `tcp://host:port` for databases.
 
@@ -52,6 +56,8 @@ The Servers tab also shows the services running in Kubernetes, including cluster
 - For a proxy, use VS Code's `http.proxy` setting. The `proxy-url` field in a kubeconfig is ignored.
 
 ## Browser tab (experimental)
+
+<img src="docs/screenshots/browser-tab.png" alt="The Browser tab, with two shortcuts that finished and the Redux store, where two added orders are marked in green" width="320">
 
 Lets the browser do the steps you repeat after every change, such as logging in and filling in a form, and shows your app's Redux store. Needs Chrome, Chromium or Edge.
 
@@ -188,7 +194,11 @@ List items with an `id` are compared by it, so adding one at the top doesn't mar
 
 ## Options tab
 
+<img src="docs/screenshots/options-tab.png" alt="The Options tab, with the environment, presets, alias files, script folders and behavior" width="320">
+
 Choose your environment, add alias files and script folders, choose a presets file, or open the full options window.
+
+<img src="docs/screenshots/options-window.png" alt="The full options window next to the sidebar" width="800">
 
 ## Presets
 
