@@ -131,7 +131,7 @@ export function shebang(text: string): { program: string; args: string[] } | und
 }
 
 /** Whether a file from a script folder can run on this system. `text` is the start of the file. */
-export function isScript(name: string, text: string, extensions: Set<string>, windows = isWindows): boolean {
+export function isScript(name: string, text: string, extensions: Set<string>, windows: boolean): boolean {
 	const ext = path.extname(name).toLowerCase();
 	if (!ext) {
 		const program = shebang(text);
@@ -152,6 +152,10 @@ export function scriptExecution(file: string, cwd: string, text: string): Execut
 		const line = isWindows ? undefined : shebang(text);
 		if (line && fs.existsSync(line.program)) {
 			return new vscode.ProcessExecution(line.program, [...line.args, file, ...rest], { cwd });
+		}
+		if (isWindows && !path.extname(file) && !/\b(ba|z|k)?sh\b/.test(text.split('\n', 1)[0])) {
+			// Git Bash understands "#!" lines when it starts the script itself
+			return new vscode.ProcessExecution(findBash(), ['-c', '"$0" "$@"', file.replace(/\\/g, '/'), ...rest], { cwd });
 		}
 		const run = (command: string, ...before: string[]) => new vscode.ProcessExecution(command, [...before, file, ...rest], { cwd });
 		switch (path.extname(file).toLowerCase()) {

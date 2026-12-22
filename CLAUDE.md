@@ -45,6 +45,8 @@ There are two separate build outputs:
 
 Red Hat Enterprise Linux is the main target, though development happens on Windows. `.github/workflows/test.yml` runs the tests on AlmaLinux 9 (a RHEL 9 rebuild).
 
+`src/environment.ts` holds the per-system defaults. The user can override the detected system, so use `options.environment.active` for what to list or suggest, but `process.platform` for how to start a process.
+
 ### Settings and presets
 
 `src/config.ts` joins list settings across user settings, workspace settings and the presets file. For single values, a setting the user has set wins over presets. To add a single-value setting, update `Scalars` and `SCALARS` in `src/shared.ts`, `SCALAR_CHECKS` in `src/presets.ts`, `contributes.configuration` in `package.json`, and `media/presets.schema.json`.

@@ -61,6 +61,19 @@ suite('Extension in the sample workspace', () => {
 		assert.deepStrictEqual(controller.state.options.fromPreset, ['serverCheckInterval']);
 	});
 
+	test('Detects the environment and adjusts when another is chosen', async () => {
+		const environment = () => controller.state.options.environment;
+		const expected = { win32: 'windows', darwin: 'macos', linux: fs.existsSync('/etc/redhat-release') ? 'redhat' : 'linux' }[process.platform as string];
+		assert.strictEqual(environment().choice, 'auto');
+		assert.strictEqual(environment().active, expected);
+		assert.ok(environment().detectedName);
+		const listsBatch = () => items().some(i => i.name === 'seed.cmd');
+		for (const value of ['redhat', 'windows', 'auto'] as const) {
+			await controller.handle({ type: 'setEnvironment', value });
+			await until(value, () => environment().choice === value && listsBatch() === (environment().active === 'windows'));
+		}
+	});
+
 	test('Runs a shell script with quoted arguments from the workspace folder', async () => {
 		const out = path.join(temp, 'args.txt').replace(/\\/g, '/');
 		assert.deepStrictEqual(await runToEnd(find('args.sh').id, `"${out}" "two words" $HOME`), { state: 'ok', exitCode: 0 });

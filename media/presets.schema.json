@@ -107,21 +107,8 @@
       "items": {
         "type": "string"
       },
-      "default": [
-        "sh",
-        "bash",
-        "zsh",
-        "ksh",
-        "ps1",
-        "cmd",
-        "bat",
-        "js",
-        "mjs",
-        "cjs",
-        "ts",
-        "py"
-      ],
-      "description": "File types to list from script folders. Files without an extension are listed when they start with a \"#!\" line."
+      "default": [],
+      "description": "File types to list from script folders. When empty, the usual ones for your environment are used. Files without an extension are listed when they start with a \"#!\" line."
     },
     "scriptCwd": {
       "type": "string",

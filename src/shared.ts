@@ -100,7 +100,20 @@ export interface ServerView extends ServerDef {
 
 export interface PathEntryView { value: string; origin: Origin; resolved?: string }
 
+export type EnvironmentId = 'windows' | 'redhat' | 'linux' | 'macos';
+export type EnvironmentChoice = 'auto' | EnvironmentId;
+
+export interface EnvironmentView {
+	choice: EnvironmentChoice;
+	detected: EnvironmentId;
+	/** Such as "RHEL 9.4". */
+	detectedName: string;
+	/** The one in effect. */
+	active: EnvironmentId;
+}
+
 export interface OptionsView {
+	environment: EnvironmentView;
 	presets: { path?: string; name?: string; configured: boolean; problems: string[] };
 	aliasFiles: PathEntryView[];
 	scriptLocations: PathEntryView[];
@@ -144,6 +157,7 @@ export type ToHost =
 	| { type: 'addShortcut'; value: ShortcutDef }
 	| { type: 'addServer'; value: ServerDef }
 	| { type: 'removeEntry'; list: PathList | 'shortcuts' | 'servers'; key: string; origin: Origin }
+	| { type: 'setEnvironment'; value: EnvironmentChoice }
 	| { type: 'setScalar'; key: keyof Scalars; value: unknown }
 	| { type: 'command'; id: 'openOptions' | 'selectPresets' | 'clearPresets' | 'createPresets' | 'openPresets' | 'openSettings' | 'sourceControl' };
 
@@ -165,5 +179,5 @@ export const SCALARS: ScalarInfo[] = [
 	{ key: 'revealTerminal', label: 'Show terminal on run', help: 'When to bring the terminal into view.', type: 'enum', choices: [['always', 'Always'], ['silent', 'Only on problems'], ['never', 'Never']] },
 	{ key: 'scriptCwd', label: 'Run scripts from', help: 'The working directory for scripts and aliases.', type: 'enum', choices: [['workspace', 'Workspace folder'], ['script', 'The script\'s own folder']] },
 	{ key: 'serverCheckInterval', label: 'Re-check servers every (seconds)', help: 'Only while the Servers tab is visible. 0 turns this off.', type: 'number' },
-	{ key: 'scriptExtensions', label: 'Script file types', help: 'Extensions to list from script folders, separated by commas. Files without one are listed if they start with "#!".', type: 'list' },
+	{ key: 'scriptExtensions', label: 'Script file types', help: 'Separated by commas. Leave empty to use the usual ones for your environment. Files without an extension are listed if they start with "#!".', type: 'list' },
 ];

@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { logStatement } from '../actions';
 import { parseAliases, splitArgs, writeAlias } from '../aliases';
+import { commonAliasFiles, parseOsRelease } from '../environment';
 import { parseStatus } from '../git';
 import { PathContext, resolvePath, shortLabel, toPortable } from '../paths';
 import { normalizeAddress, parsePresets } from '../presets';
@@ -45,6 +46,26 @@ suite('Aliases', () => {
 		assert.strictEqual(ps, 'function k { kubectl get pods @args }\n');
 		assert.strictEqual(writeAlias(ps, 'powershell', 'k', 'kubectl', 'k').text, 'Set-Alias -Name k -Value kubectl\n');
 		assert.strictEqual(writeAlias('{\n  "a": "1",\n  "b": "2"\n}\n', 'json', 'c', '3', 'a').text, '{\n  "c": "3",\n  "b": "2"\n}\n');
+	});
+
+	test('Recognizes Linux distributions', () => {
+		assert.deepStrictEqual(parseOsRelease('NAME="Red Hat Enterprise Linux"\nID="rhel"\nID_LIKE="fedora"\nPRETTY_NAME="Red Hat Enterprise Linux 9.4 (Plow)"\n'), { id: 'redhat', name: 'RHEL 9.4' });
+		assert.strictEqual(parseOsRelease('ID="almalinux"\nID_LIKE="rhel centos fedora"\n').id, 'redhat');
+		assert.deepStrictEqual(parseOsRelease('PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nID_LIKE=debian\n'), { id: 'linux', name: 'Ubuntu 24.04.1 LTS' });
+		assert.deepStrictEqual(parseOsRelease(''), { id: 'linux', name: 'Linux' });
+	});
+
+	test('Suggests the alias files of each environment', () => {
+		const home = fs.mkdtempSync(path.join(os.tmpdir(), 'debug-menu-home-'));
+		fs.mkdirSync(path.join(home, '.bashrc.d'));
+		for (const file of ['.bashrc', '.zshrc', '.bashrc.d/work']) {
+			fs.writeFileSync(path.join(home, file), '');
+		}
+		const names = (id: Parameters<typeof commonAliasFiles>[0]) => commonAliasFiles(id, home).map(f => path.relative(home, f).replace(/\\/g, '/'));
+		assert.deepStrictEqual(names('redhat'), ['.bashrc.d/work', '.bashrc', '.zshrc']);
+		assert.deepStrictEqual(names('macos'), ['.zshrc', '.bashrc']);
+		assert.deepStrictEqual(names('windows'), ['.bashrc']);
+		fs.rmSync(home, { recursive: true });
 	});
 
 	test('Scripts on Linux and Windows', () => {

@@ -108,7 +108,7 @@ async function loadScripts(entry: PathEntryView, options: OptionsView): Promise<
 				.sort((a, b) => a.localeCompare(b))
 			: [location];
 		const scripts = (await Promise.all(files.map(async file => ({ file, text: await readStart(file) }))))
-			.filter(({ file, text }) => !isFolder || isScript(path.basename(file), text, extensions));
+			.filter(({ file, text }) => !isFolder || isScript(path.basename(file), text, extensions, options.environment.active === 'windows'));
 		group.items = scripts.map(({ file, text }): Item => {
 			const cwd = options.scalars.scriptCwd === 'script' ? path.dirname(file) : workspaceRoot(file) ?? path.dirname(file);
 			return {

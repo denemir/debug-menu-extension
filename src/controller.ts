@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { Action, listActions } from './actions';
 import { addNamed, addPath, exportPresets, loadOptions, pathContext, removeEntry, setPresetsFile, setScalar } from './config';
+import { commonAliasFiles, isEnvironment, setEnvironment } from './environment';
 import { readBranch, readFileHistory } from './git';
 import { relativeInside, toPortable } from './paths';
 import { isValidScalar, PRESETS_FILE, toServer, toShortcut } from './presets';
@@ -265,10 +266,7 @@ export class Controller implements vscode.Disposable {
 	private async suggestAliasFiles(): Promise<boolean> {
 		const { home } = pathContext();
 		const added = new Set(this.state.options.aliasFiles.map(e => e.resolved));
-		const extra = path.join(home, '.bashrc.d');
-		const extras = fs.existsSync(extra) ? (await fs.promises.readdir(extra)).map(name => path.join(extra, name)) : [];
-		const files = [...['.bash_aliases', '.aliases', '.bashrc', '.bash_profile', '.zsh_aliases', '.zshrc'].map(name => path.join(home, name)), ...extras]
-			.filter(file => !added.has(file) && fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+		const files = commonAliasFiles(this.state.options.environment.active, home).filter(file => !added.has(file));
 		if (!files.length) {
 			return false;
 		}
@@ -408,6 +406,7 @@ export class Controller implements vscode.Disposable {
 				return addNamed('servers', server);
 			}
 			case 'removeEntry': return removeEntry(message.list, message.key, message.origin);
+			case 'setEnvironment': return isEnvironment(message.value) ? setEnvironment(message.value) : undefined;
 			case 'setScalar':
 				if (!isValidScalar(message.key, message.value)) {
 					throw new Error('That value is not valid.');

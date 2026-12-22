@@ -24,7 +24,7 @@ Shows whether your servers are up. Dev servers are detected from `launchSettings
 
 ## Options tab
 
-Add alias files and script folders, choose a presets file, or open the full options window.
+Choose your environment, add alias files and script folders, choose a presets file, or open the full options window.
 
 ## Presets
 
@@ -51,6 +51,10 @@ Paths can be written so they work wherever the repository is:
 | `${env:TOOLS}/run.ps1` | Uses an environment variable |
 
 A full path from another machine also works when it points into a repository with the same layout.
+
+## Environment
+
+**Environment** in the options is set to **Auto-detect**, with the system it found in parentheses, such as "RHEL 9.4". You can also pick Windows, Red Hat, other Linux or macOS yourself. It decides which script types are listed and which alias files are suggested. It applies to one machine and is not stored in presets.
 
 ## Good to know
 

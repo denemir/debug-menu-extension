@@ -1,4 +1,4 @@
-import { OptionsView, Origin, PathEntryView, PathList, ScalarInfo, Scalars, SCALARS, State, ToHost } from '../shared';
+import { EnvironmentChoice, EnvironmentId, OptionsView, Origin, PathEntryView, PathList, ScalarInfo, Scalars, SCALARS, State, ToHost } from '../shared';
 import { h, icon, iconButton, region } from './dom';
 import { nameForm, pathForm } from './forms';
 import { post, View } from './main';
@@ -9,8 +9,24 @@ const ORIGINS: Record<Origin, string> = { user: 'User', workspace: 'Workspace', 
 const commandButton = (label: string, id: CommandId, style = 'secondary') =>
 	h('button', { class: style, 'data-key': id, onclick: () => post({ type: 'command', id }) }, label);
 
+const ENVIRONMENTS: [EnvironmentId, string][] = [['windows', 'Windows'], ['redhat', 'Red Hat, Fedora or CentOS'], ['linux', 'Other Linux'], ['macos', 'macOS']];
+
+function drawEnvironment({ environment }: OptionsView) {
+	const { choice, detected, detectedName, active } = environment;
+	const choices: [EnvironmentChoice, string][] = [['auto', `Auto-detect (${detectedName})`], ...ENVIRONMENTS];
+	const select = h('select', {
+		'data-key': 'environment', 'aria-label': 'Environment', title: choices.find(([id]) => id === choice)?.[1],
+		onchange: () => post({ type: 'setEnvironment', value: select.value as EnvironmentChoice }),
+	}, choices.map(([id, label]) => h('option', { value: id, selected: id === choice }, label)));
+	return [
+		select,
+		active !== detected && h('p', { class: 'problem' }, icon('warning'), `This looks like ${detectedName}. Scripts meant for another system are listed but may not run.`),
+	];
+}
+
 /** The short version shown in the sidebar. */
 export function basicOptions(): View {
+	const environment = h('div', {});
 	const presets = h('div', {});
 	const aliases = h('div', {});
 	const scripts = h('div', {});
@@ -18,11 +34,13 @@ export function basicOptions(): View {
 	return {
 		el: h('div', { class: 'options' },
 			h('button', { class: 'primary wide', onclick: () => post({ type: 'command', id: 'openOptions' }) }, icon('window'), 'Open advanced options'),
+			h('h2', {}, 'Environment'), environment,
 			h('h2', {}, 'Presets'), presets,
 			listHeader('Alias files', 'aliasFiles'), aliases,
 			listHeader('Script folders', 'scriptLocations'), scripts,
 			h('h2', {}, 'Behavior'), scalars),
 		update({ options }: State) {
+			region(environment, options.environment, () => drawEnvironment(options));
 			region(presets, options.presets, () => drawPresets(options));
 			region(aliases, options.aliasFiles, () => drawPaths('aliasFiles', options.aliasFiles, false));
 			region(scripts, options.scriptLocations, () => drawPaths('scriptLocations', options.scriptLocations, false));
@@ -33,6 +51,7 @@ export function basicOptions(): View {
 
 /** The full-size window. */
 export function advancedOptions(): View {
+	const environment = h('div', {});
 	const presets = h('div', {});
 	const aliases = h('div', {});
 	const scripts = h('div', {});
@@ -43,6 +62,7 @@ export function advancedOptions(): View {
 	return {
 		el: h('main', { class: 'advanced' },
 			h('header', {}, h('h1', {}, 'Debug Menu Options'), commandButton('Open in VS Code settings', 'openSettings')),
+			section('Environment', 'Decides which script types are listed and which alias files are suggested. This applies to this machine only and is not part of presets.', environment),
 			section('Presets', 'A presets file holds the options on this page so a team or another machine can reuse them. A .debugmenu.json file in the workspace folder is picked up automatically. Your own settings win over it.', presets),
 			section('Alias files', 'Files that define aliases: Bash, Zsh, PowerShell, or JSON with "name": "command" pairs.', aliases, pathForm('aliasFiles')),
 			section('Script locations', 'Folders, or single files, with scripts to run.', scripts, pathForm('scriptLocations')),
@@ -57,6 +77,7 @@ export function advancedOptions(): View {
 			section('Servers', 'Addresses to watch in the Servers tab.', servers, nameForm('server')),
 			section('Behavior', 'Settings marked "Preset" come from the presets file until you change them here.', scalars)),
 		update({ options }: State) {
+			region(environment, options.environment, () => drawEnvironment(options));
 			region(presets, options.presets, () => drawPresets(options));
 			region(aliases, options.aliasFiles, () => drawPaths('aliasFiles', options.aliasFiles, true));
 			region(scripts, options.scriptLocations, () => drawPaths('scriptLocations', options.scriptLocations, true));

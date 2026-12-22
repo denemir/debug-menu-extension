@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { PROFILES, readEnvironment } from './environment';
 import { PathContext, resolvePath, toPortable } from './paths';
 import { parsePresets, Presets, PRESETS_FILE, SCALAR_KEYS, toServer, toShortcut } from './presets';
 import { OptionsView, Origin, PathEntryView, PathList, Scalars, ServerDef, ShortcutDef } from './shared';
@@ -67,7 +68,13 @@ export function loadOptions(): OptionsView {
 		}
 	}
 
+	const environment = readEnvironment();
+	if (!(scalars.scriptExtensions as string[]).length) {
+		scalars.scriptExtensions = PROFILES[environment.active].scriptExtensions;
+	}
+
 	return {
+		environment,
 		presets: presetsInfo,
 		aliasFiles: paths('aliasFiles'),
 		scriptLocations: paths('scriptLocations'),
@@ -159,6 +166,9 @@ export async function setPresetsFile(file: string | undefined): Promise<void> {
 
 /** The current setup as presets file content. */
 export function exportPresets(options: OptionsView): string {
+	const { scriptExtensions, ...scalars } = options.scalars;
+	// The usual file types depend on each person's system, so only a custom list is worth sharing
+	const isCustom = scriptExtensions.join() !== PROFILES[options.environment.active].scriptExtensions.join();
 	const plain = ({ origin: _, ...rest }: { origin: Origin }) => rest;
 	return JSON.stringify({
 		name: vscode.workspace.name ?? 'My presets',
@@ -166,6 +176,7 @@ export function exportPresets(options: OptionsView): string {
 		scriptLocations: options.scriptLocations.map(e => e.value),
 		shortcuts: options.shortcuts.map(plain),
 		servers: options.servers.map(plain),
-		...options.scalars,
+		...scalars,
+		...isCustom && { scriptExtensions },
 	}, undefined, '\t') + '\n';
 }
