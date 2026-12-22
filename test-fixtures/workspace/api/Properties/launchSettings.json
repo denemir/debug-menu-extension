@@ -1,0 +1,1 @@
+{ "profiles": { "https": { "applicationUrl": "https://localhost:7199;http://localhost:5198" } } }

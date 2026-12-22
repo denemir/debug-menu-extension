@@ -1,0 +1,166 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Debug Menu presets",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Name shown in the options."
+    },
+    "aliasFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Files that define aliases (Bash, Zsh, PowerShell or JSON). Supports ~, ${workspaceFolder}, ${env:NAME}, workspace-relative paths, and \"...\" for any folders in between."
+    },
+    "scriptLocations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Folders or files with scripts to list. Supports ~, ${workspaceFolder}, ${env:NAME}, workspace-relative paths, and \"...\" for any folders in between."
+    },
+    "shortcuts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "command"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name shown in the list."
+          },
+          "command": {
+            "type": "string",
+            "description": "Command to run in the terminal."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Folder to run in. Defaults to the workspace folder."
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "frontend",
+              "backend"
+            ],
+            "description": "Shown when filtering by this kind of work."
+          }
+        }
+      },
+      "default": [],
+      "description": "Your own commands to show next to the scripts."
+    },
+    "servers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "url"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name shown in the list."
+          },
+          "url": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "A URL, a port, or tcp://host:port."
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "frontend",
+              "backend"
+            ],
+            "description": "Shown when filtering by this kind of work."
+          }
+        }
+      },
+      "default": [],
+      "description": "Servers to check in the Servers tab."
+    },
+    "includePackageScripts": {
+      "type": "boolean",
+      "default": true,
+      "description": "List the scripts of every package.json in the workspace."
+    },
+    "detectServers": {
+      "type": "boolean",
+      "default": true,
+      "description": "Suggest servers from launchSettings.json, Vite config and package.json."
+    },
+    "scriptExtensions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "File types to list from script folders. When empty, the usual ones for your environment are used. Files without an extension are listed when they start with a \"#!\" line."
+    },
+    "scriptCwd": {
+      "type": "string",
+      "enum": [
+        "workspace",
+        "script"
+      ],
+      "default": "workspace",
+      "enumDescriptions": [
+        "The workspace folder",
+        "The folder the script is in"
+      ],
+      "description": "Where scripts run from."
+    },
+    "aliasTerminal": {
+      "type": "string",
+      "enum": [
+        "current",
+        "new"
+      ],
+      "default": "current",
+      "enumDescriptions": [
+        "The terminal you last used, in the folder it is in",
+        "A separate terminal that starts in the workspace folder"
+      ],
+      "description": "Where aliases run."
+    },
+    "revealTerminal": {
+      "type": "string",
+      "enum": [
+        "always",
+        "silent",
+        "never"
+      ],
+      "default": "always",
+      "description": "When to show the terminal after running something. \"silent\" shows it only on problems."
+    },
+    "confirmBeforeRun": {
+      "type": "boolean",
+      "default": false,
+      "description": "Ask before running a script, alias or shortcut."
+    },
+    "confirmAliasEdits": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show the old and new line and ask before saving an edited alias."
+    },
+    "serverCheckInterval": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0,
+      "description": "Seconds between server checks while the Servers tab is visible. 0 turns this off."
+    }
+  }
+}

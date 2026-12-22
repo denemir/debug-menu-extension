@@ -1,0 +1,8 @@
+{
+	"name": "Sample project",
+	"aliasFiles": ["aliases.sh"],
+	"scriptLocations": ["scripts", "~/.../tools/db scripts", "~/.../not-here"],
+	"shortcuts": [{ "name": "Show Node version", "command": "node --version", "area": "frontend" }],
+	"servers": [{ "name": "Database", "url": "tcp://localhost:5432", "area": "backend" }],
+	"serverCheckInterval": 30
+}
