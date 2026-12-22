@@ -124,9 +124,35 @@ export function findBash(): string {
 export const powershell = isWindows ? 'powershell.exe' : 'pwsh';
 export const powershellArgs = ['-NoLogo', '-ExecutionPolicy', 'Bypass'];
 
-export function scriptExecution(file: string, cwd: string): Execution {
+/** The program on a script's "#!" line. Like the system does, everything after it counts as one argument. */
+export function shebang(text: string): { program: string; args: string[] } | undefined {
+	const match = /^#![ \t]*(\S+)[ \t]*([^\r\n]*?)[ \t]*(?:\r?\n|$)/.exec(text);
+	return match ? { program: match[1], args: match[2] ? [match[2]] : [] } : undefined;
+}
+
+/** Whether a file from a script folder can run on this system. `text` is the start of the file. */
+export function isScript(name: string, text: string, extensions: Set<string>, windows = isWindows): boolean {
+	const ext = path.extname(name).toLowerCase();
+	if (!ext) {
+		const program = shebang(text);
+		return !name.startsWith('.') && program !== undefined && (!windows || /\b(ba|z|k)?sh\b/.test([program.program, ...program.args].join(' ')));
+	}
+	return extensions.has(ext) && !/\.(d|test|spec)\.\w+$/.test(name) && (windows || !/^\.(cmd|bat)$/.test(ext));
+}
+
+/** Finds a program on the PATH. */
+export function onPath(program: string): boolean {
+	return (process.env.PATH ?? '').split(path.delimiter).some(dir => dir !== '' && fs.existsSync(path.join(dir, program)));
+}
+
+export function scriptExecution(file: string, cwd: string, text: string): Execution {
 	return args => {
 		const rest = splitArgs(args);
+		// Going through the "#!" program works without the executable bit and on noexec mounts
+		const line = isWindows ? undefined : shebang(text);
+		if (line && fs.existsSync(line.program)) {
+			return new vscode.ProcessExecution(line.program, [...line.args, file, ...rest], { cwd });
+		}
 		const run = (command: string, ...before: string[]) => new vscode.ProcessExecution(command, [...before, file, ...rest], { cwd });
 		switch (path.extname(file).toLowerCase()) {
 			case '.ps1': return run(powershell, ...powershellArgs, '-File');
@@ -140,6 +166,7 @@ export function scriptExecution(file: string, cwd: string): Execution {
 			case '.mts': return run('node');
 			case '.py': return run(isWindows ? 'python' : 'python3');
 			case '.zsh': return run('zsh');
+			case '.ksh': return run('ksh');
 			default: return run(findBash());
 		}
 	};

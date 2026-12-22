@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { packageManager, Project, projectOf } from './project';
-import { commandExecution, Execution } from './runner';
+import { commandExecution, Execution, onPath } from './runner';
 import { ActionView, ServerView } from './shared';
 
 /** Either runs in a terminal, like a script, or does something inside VS Code. */
@@ -11,6 +11,20 @@ export type Action = ActionView & ({ execution: Execution } | { perform: () => T
 const RUNNER: Record<string, [string, ...string[]]> = {
 	npm: ['npx', '--no-install'], yarn: ['yarn'], pnpm: ['pnpm', 'exec'], bun: ['bunx', '--no-install'],
 };
+
+/** The browser VS Code can debug, or undefined when a Linux system has none (Red Hat ships Firefox). */
+function debugBrowser(): 'chrome' | 'msedge' | undefined {
+	if (process.platform === 'win32') {
+		return 'msedge';
+	}
+	// In a remote window the browser opens on the user's own computer, which can't be checked from here
+	if (process.platform !== 'linux' || vscode.env.remoteName) {
+		return 'chrome';
+	}
+	return ['google-chrome-stable', 'google-chrome', 'chromium-browser', 'chromium'].some(onPath) ? 'chrome'
+		: ['microsoft-edge-stable', 'microsoft-edge'].some(onPath) ? 'msedge'
+		: undefined;
+}
 
 /** The quick actions that make sense for the open projects and the current file. */
 export function listActions(projects: Project[], solutions: string[], servers: ServerView[], file?: string): Action[] {
@@ -25,10 +39,14 @@ export function listActions(projects: Project[], solutions: string[], servers: S
 		const relative = file && current === node && /\.[cm]?[jt]sx?$/.test(file) ? path.relative(node.dir, file).replace(/\\/g, '/') : undefined;
 		const page = servers.find(s => s.web && s.area === 'frontend');
 
-		if (page) {
+		const browser = debugBrowser();
+		if (page && !browser) {
+			actions.push({ id: 'browser', label: 'Open in browser', icon: 'globe', hint: `Open ${page.url}. Install Chrome, Chromium or Edge to debug it here.`, area: 'frontend',
+				perform: () => vscode.env.openExternal(vscode.Uri.parse(page.url)) });
+		} else if (page) {
 			actions.push({ id: 'browser', label: 'Debug in browser', icon: 'debug-alt', hint: `Launch ${page.url} with breakpoints attached`, area: 'frontend',
 				perform: () => vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(node.dir)), {
-					type: process.platform === 'win32' ? 'msedge' : 'chrome', request: 'launch', name: 'Debug Menu: Browser', url: page.url, webRoot: node.dir,
+					type: browser!, request: 'launch', name: 'Debug Menu: Browser', url: page.url, webRoot: node.dir,
 				}) });
 		}
 		if (node.deps.typescript && fs.existsSync(path.join(node.dir, 'tsconfig.json'))) {

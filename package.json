@@ -204,6 +204,7 @@
             "sh",
             "bash",
             "zsh",
+            "ksh",
             "ps1",
             "cmd",
             "bat",
@@ -213,7 +214,7 @@
             "ts",
             "py"
           ],
-          "description": "File types to list from script folders."
+          "description": "File types to list from script folders. Files without an extension are listed when they start with a \"#!\" line."
         },
         "debugMenu.scriptCwd": {
           "type": "string",
@@ -331,5 +332,8 @@
       "description": "Debug Menu runs scripts from the workspace, so it needs a trusted workspace."
     },
     "virtualWorkspaces": false
-  }
+  },
+  "extensionKind": [
+    "workspace"
+  ]
 }

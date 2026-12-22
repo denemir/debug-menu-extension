@@ -18,3 +18,4 @@ test-fixtures/**
 .gitattributes
 local-samples/**
 *.vsix
+.github/**

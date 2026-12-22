@@ -52,7 +52,7 @@ suite('Extension in the sample workspace', () => {
 			['shortcut', 'Preset shortcuts', 'Show Node version'],
 			['alias', './aliases.sh', 'gs,logs,greet,build-api,mark'],
 			['script', './scripts', 'args.sh,fail.sh,slow.sh'],
-			['script', './tools/db scripts', 'reset.ps1,seed.cmd'],
+			['script', './tools/db scripts', process.platform === 'win32' ? 'reset.ps1,seed.cmd' : 'reset.ps1'],
 			['script', '~/.../not-here', ''],
 			['package', './web/package.json', 'dev,build,hello'],
 		]);
@@ -143,6 +143,50 @@ suite('Extension in the sample workspace', () => {
 		assert.strictEqual((await runToEnd(find('seed.cmd').id, `"two words" ${batch}`)).state, 'ok');
 		assert.strictEqual(fs.readFileSync(batch, 'utf8').trim(), 'two words');
 		fs.rmSync(batch);
+	});
+
+	test('Lists and runs scripts without an extension', async () => {
+		const folder = path.join(temp, 'bin');
+		fs.mkdirSync(folder);
+		// -e makes this fail with 4 instead of reaching the end
+		fs.writeFileSync(path.join(folder, 'deploy'), '#!/bin/bash -e\n# Deploys\n(exit 4)\nexit 0\n');
+		fs.writeFileSync(path.join(folder, 'NOTES'), 'Not a script');
+		await controller.handle({ type: 'addPath', list: 'scriptLocations', value: folder });
+		await until('the folder', () => items().some(i => i.name === 'deploy'));
+		assert.ok(!items().some(i => i.name === 'NOTES'));
+		// Windows has no "#!" support, so options on that line only count elsewhere
+		assert.strictEqual((await runToEnd(find('deploy').id)).exitCode, process.platform === 'win32' ? 0 : 4);
+		const entry = controller.state.options.scriptLocations.find(e => e.resolved === folder)!;
+		await controller.handle({ type: 'removeEntry', list: 'scriptLocations', key: entry.value, origin: entry.origin });
+	});
+
+	test('Adds and edits an alias after confirmation', async () => {
+		const file = path.join(temp, 'my aliases.sh');
+		fs.writeFileSync(file, 'alias first="echo 1" # keep\n');
+		await controller.handle({ type: 'addPath', list: 'aliasFiles', value: file });
+		const group = () => controller.state.groups.find(g => g.full === file);
+		await until('the file', group);
+		await controller.handle({ type: 'saveAlias', group: group()!.id, name: 'second', command: "echo 'two'" });
+		assert.strictEqual(fs.readFileSync(file, 'utf8'), 'alias first="echo 1" # keep\nalias second=\'echo \'\\\'\'two\'\\\'\'\'\n');
+		assert.strictEqual((await runToEnd(find('second').id)).state, 'ok');
+
+		const original = vscode.window.showWarningMessage;
+		const answer = (value?: string) => Object.assign(vscode.window, { showWarningMessage: async () => value });
+		const saved = fs.readFileSync(file, 'utf8');
+		try {
+			const change = { type: 'saveAlias' as const, group: group()!.id, id: find('first').id, name: 'renamed', command: 'echo one' };
+			answer(undefined);
+			await controller.handle(change);
+			assert.strictEqual(fs.readFileSync(file, 'utf8'), saved);
+			answer('Save');
+			await controller.handle(change);
+			assert.strictEqual(fs.readFileSync(file, 'utf8'), saved.replace('first="echo 1"', "renamed='echo one'"));
+			assert.ok(find('renamed'));
+		} finally {
+			Object.assign(vscode.window, { showWarningMessage: original });
+		}
+		const entry = controller.state.options.aliasFiles.find(e => e.resolved === file)!;
+		await controller.handle({ type: 'removeEntry', list: 'aliasFiles', key: entry.value, origin: entry.origin });
 	});
 
 	test('Follows the current file and offers matching actions', async () => {

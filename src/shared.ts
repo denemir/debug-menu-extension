@@ -27,6 +27,8 @@ export interface ItemView {
 	detail: string;
 	area?: Area;
 	openable: boolean;
+	/** Whether the alias can be changed from the menu. */
+	editable?: boolean;
 }
 
 export interface GroupView {
@@ -118,6 +120,8 @@ export interface State {
 	servers: ServerView[];
 	options: OptionsView;
 	area: AreaFilter;
+	/** Goes up each time an alias is saved, so that its form can close. */
+	aliasSaves: number;
 }
 
 export type PathList = 'aliasFiles' | 'scriptLocations';
@@ -129,6 +133,8 @@ export type ToHost =
 	| { type: 'stop'; id: string }
 	| { type: 'open'; id: string }
 	| { type: 'pin'; id: string }
+	/** Changes the alias `id`, or adds one to the group when there is no ID. */
+	| { type: 'saveAlias'; group: string; id?: string; name: string; command: string }
 	| { type: 'action'; id: string }
 	| { type: 'area'; area: AreaFilter }
 	| { type: 'checkServers'; id?: string }
@@ -159,5 +165,5 @@ export const SCALARS: ScalarInfo[] = [
 	{ key: 'revealTerminal', label: 'Show terminal on run', help: 'When to bring the terminal into view.', type: 'enum', choices: [['always', 'Always'], ['silent', 'Only on problems'], ['never', 'Never']] },
 	{ key: 'scriptCwd', label: 'Run scripts from', help: 'The working directory for scripts and aliases.', type: 'enum', choices: [['workspace', 'Workspace folder'], ['script', 'The script\'s own folder']] },
 	{ key: 'serverCheckInterval', label: 'Re-check servers every (seconds)', help: 'Only while the Servers tab is visible. 0 turns this off.', type: 'number' },
-	{ key: 'scriptExtensions', label: 'Script file types', help: 'Extensions to list from script folders, separated by commas.', type: 'list' },
+	{ key: 'scriptExtensions', label: 'Script file types', help: 'Extensions to list from script folders, separated by commas. Files without one are listed if they start with "#!".', type: 'list' },
 ];

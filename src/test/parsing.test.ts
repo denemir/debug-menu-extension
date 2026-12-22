@@ -3,11 +3,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { logStatement } from '../actions';
-import { parseAliases, splitArgs } from '../aliases';
+import { parseAliases, splitArgs, writeAlias } from '../aliases';
 import { parseStatus } from '../git';
 import { PathContext, resolvePath, shortLabel, toPortable } from '../paths';
 import { normalizeAddress, parsePresets } from '../presets';
 import { guessArea } from '../project';
+import { isScript, shebang } from '../runner';
 import { aliasLine, AliasSource, shellFamily } from '../terminals';
 
 suite('Aliases', () => {
@@ -27,6 +28,36 @@ suite('Aliases', () => {
 
 	test('JSON aliases', () => {
 		assert.deepStrictEqual(names('{"aliases": {"up": "docker compose up", "bad": 1}}', 'json'), [['up', 'docker compose up']]);
+	});
+
+	test('Adding and changing aliases keeps the rest of the file', () => {
+		const bash = 'if true; then\r\n  alias gs="git status" # short\r\nfi\r\nalias multi=\'a\r\nb\'\r\n';
+		const edited = writeAlias(bash, 'bash', 'st', "echo 'hi' $USER", 'gs');
+		assert.strictEqual(edited.text, bash.replace('gs="git status"', "st='echo '\\''hi'\\'' $USER'"));
+		assert.strictEqual(parseAliases(edited.text, 'bash')[0].detail, "echo 'hi' $USER");
+		assert.strictEqual(writeAlias('alias a=b', 'bash', 'c', 'd').text, "alias a=b\nalias c='d'\n");
+		assert.throws(() => writeAlias(bash, 'bash', 'multi', 'x', 'multi'), /can't be edited/);
+		assert.throws(() => writeAlias(bash, 'bash', 'gs', 'x'), /already exists/);
+		assert.throws(() => writeAlias(bash, 'bash', 'a b', 'x'), /name/);
+		assert.throws(() => writeAlias(bash, 'bash', 'x;rm', 'x'), /name/);
+
+		const ps = writeAlias('Set-Alias k kubectl\n', 'powershell', 'k', 'kubectl get pods', 'k').text;
+		assert.strictEqual(ps, 'function k { kubectl get pods @args }\n');
+		assert.strictEqual(writeAlias(ps, 'powershell', 'k', 'kubectl', 'k').text, 'Set-Alias -Name k -Value kubectl\n');
+		assert.strictEqual(writeAlias('{\n  "a": "1",\n  "b": "2"\n}\n', 'json', 'c', '3', 'a').text, '{\n  "c": "3",\n  "b": "2"\n}\n');
+	});
+
+	test('Scripts on Linux and Windows', () => {
+		const extensions = new Set(['.sh', '.cmd']);
+		assert.deepStrictEqual(shebang('#!/bin/bash -e -u\necho'), { program: '/bin/bash', args: ['-e -u'] });
+		assert.deepStrictEqual(shebang('#! /usr/bin/env python3\r\n'), { program: '/usr/bin/env', args: ['python3'] });
+		assert.strictEqual(shebang('echo #!/bin/sh'), undefined);
+		assert.ok(isScript('deploy', '#!/usr/bin/env python3\n', extensions, false));
+		assert.ok(!isScript('deploy', '#!/usr/bin/env python3\n', extensions, true));
+		assert.ok(isScript('deploy', '#!/usr/bin/ksh\n', extensions, true));
+		assert.ok(!isScript('README', 'Read me', extensions, false));
+		assert.ok(!isScript('seed.cmd', '', extensions, false));
+		assert.ok(isScript('seed.cmd', '', extensions, true));
 	});
 
 	test('Lines typed into the current terminal', () => {

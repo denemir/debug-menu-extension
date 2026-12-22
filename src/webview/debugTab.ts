@@ -30,6 +30,8 @@ export function debugTab(): View {
 	const expandedItems = new Set<string>();
 	const fullPaths = new Set<string>();
 	const drafts = new Map<string, string>();
+	/** The open alias form. Its text is kept here so that redrawing the list doesn't lose it. */
+	let editing: { group: string; item?: ItemView; name: string; command: string } | undefined;
 	let state: State;
 
 	const search = h('input', {
@@ -66,7 +68,41 @@ export function debugTab(): View {
 		];
 		return groups
 			.map(g => ({ ...g, items: g.items.filter(matches) }))
-			.filter(g => g.items.length || (g.problem && !words.length && !ui.hiddenKinds.includes(g.kind)));
+			.filter(g => g.items.length || g.id === editing?.group
+				|| (!words.length && !ui.hiddenKinds.includes(g.kind) && (g.problem || isEmptyAliasFile(s, g))));
+	}
+
+	/** Still listed, so that a first alias can be added to it. */
+	const isEmptyAliasFile = (s: State, group: GroupView) => group.kind === 'alias' && !s.groups.find(g => g.id === group.id)?.items.length;
+
+	function editAlias(group: string, item?: ItemView) {
+		editing = { group, item, name: item?.name ?? '', command: item?.detail ?? '' };
+		refresh();
+		list.querySelector<HTMLInputElement>('[data-key="alias-name"]')?.focus();
+	}
+
+	function closeForm() {
+		editing = undefined;
+		refresh();
+	}
+
+	function drawAliasForm(form: NonNullable<typeof editing>) {
+		const text = (key: 'name' | 'command', label: string, placeholder: string) => {
+			const input = h('input', { type: 'text', required: true, placeholder, value: form[key], spellcheck: 'false', 'data-key': `alias-${key}`, oninput: () => { form[key] = input.value; } });
+			return h('label', { class: 'field' }, h('span', {}, label), input);
+		};
+		return h('form', {
+			class: 'form alias-form',
+			onsubmit: (e: Event) => {
+				e.preventDefault();
+				post({ type: 'saveAlias', group: form.group, id: form.item?.id, name: form.name, command: form.command });
+			},
+			onkeydown: (e: KeyboardEvent) => e.key === 'Escape' && closeForm(),
+		},
+		text('name', 'Name', 'gs'), text('command', 'Command', 'git status --short'),
+		h('div', { class: 'buttons' },
+			h('button', { class: 'primary', type: 'submit' }, form.item ? 'Save changes…' : 'Add alias'),
+			h('button', { class: 'secondary', type: 'button', onclick: closeForm }, 'Cancel')));
 	}
 
 	function drawItem(item: ItemView, group: GroupView, s: State) {
@@ -102,6 +138,7 @@ export function debugTab(): View {
 				h('div', { class: 'links' },
 					areaTag(item.area),
 					h('button', { class: 'link', 'data-key': `${key}|pin`, onclick: () => post({ type: 'pin', id: item.id }) }, isPinned ? 'Unpin' : 'Pin to top'),
+					item.editable && h('button', { class: 'link', 'data-key': `${key}|edit`, onclick: () => editAlias(s.groups.find(g => g.items.some(i => i.id === item.id))!.id, item) }, 'Edit'),
 					item.openable && h('button', { class: 'link', onclick: () => post({ type: 'open', id: item.id }) }, 'Open source'))));
 	}
 
@@ -116,6 +153,7 @@ export function debugTab(): View {
 					group.id === 'pinned' ? icon('pinned') : undefined,
 					h('span', { class: 'name' }, group.short),
 					h('span', { class: 'count' }, String(group.items.length))),
+				group.kind === 'alias' && !group.problem && iconButton('add', `New alias in ${group.short}`, () => editAlias(group.id), `${key}|new`),
 				group.full && group.full !== group.short && iconButton('ellipsis', showFull ? 'Hide full location' : 'Show full location', () => {
 					if (!fullPaths.delete(group.id)) {
 						fullPaths.add(group.id);
@@ -124,7 +162,10 @@ export function debugTab(): View {
 				}, `${key}|full`)),
 			showFull && h('div', { class: 'full-path' }, group.full),
 			group.problem && h('p', { class: 'problem' }, icon('warning'), group.problem),
-			isOpen && h('ul', {}, group.items.map(item => drawItem(item, group, s))));
+			editing?.group === group.id && !editing.item && drawAliasForm(editing),
+			isOpen && !group.items.length && isEmptyAliasFile(s, group) && !group.problem && !editing && h('p', { class: 'full-path' }, 'No aliases in this file yet.'),
+			isOpen && h('ul', {}, group.items.map(item =>
+				editing?.item?.id === item.id && editing.group === group.id ? h('li', {}, drawAliasForm(editing)) : drawItem(item, group, s))));
 	}
 
 	function drawList(s: State) {
@@ -142,6 +183,9 @@ export function debugTab(): View {
 	return {
 		el: h('div', {}, context, area, actions, h('div', { class: 'search' }, search, add.el), kinds, list),
 		update(s) {
+			if (state && s.aliasSaves !== state.aliasSaves) {
+				editing = undefined;
+			}
 			state = s;
 			add.el.hidden = !s.groups.length; // The empty list has its own buttons
 			const detailsOpen = !ui.collapsed.includes('details');
@@ -163,7 +207,7 @@ export function debugTab(): View {
 				return h('button', { 'aria-pressed': String(isShown), 'data-key': kind, title: `${isShown ? 'Hide' : 'Show'} ${KINDS[kind].plural.toLowerCase()}`, onclick: () => toggle('hiddenKinds', kind) },
 					badge(kind), KINDS[kind].plural);
 			}))]);
-			region(list, [s.groups, s.pins, s.runs, s.area, isMixed(s), ui, [...expandedItems], [...fullPaths]], () => drawList(s));
+			region(list, [s.groups, s.pins, s.runs, s.area, isMixed(s), ui, [...expandedItems], [...fullPaths], editing && [editing.group, editing.item?.id]], () => drawList(s));
 		},
 	};
 }

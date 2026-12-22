@@ -43,6 +43,8 @@ There are two separate build outputs:
 - `region()` in `src/webview/dom.ts` redraws a part of the page only when its data changes. Anything a drawing function reads must be included in the data passed to it.
 - Items run as VS Code tasks (`src/runner.ts`), which provides the terminal, exit code and stop button. Shell scripts and aliases need Git Bash on Windows; aliases run through an interactive shell that sources their file. By default (`aliasTerminal: current`) aliases skip tasks and are typed into the user's last-used terminal by `src/terminals.ts`, which must never type into a busy terminal. The extension activates on startup so that it can track which terminals are busy.
 
+Red Hat Enterprise Linux is the main target, though development happens on Windows. `.github/workflows/test.yml` runs the tests on AlmaLinux 9 (a RHEL 9 rebuild).
+
 ### Settings and presets
 
 `src/config.ts` joins list settings across user settings, workspace settings and the presets file. For single values, a setting the user has set wins over presets. To add a single-value setting, update `Scalars` and `SCALARS` in `src/shared.ts`, `SCALAR_CHECKS` in `src/presets.ts`, `contributes.configuration` in `package.json`, and `media/presets.schema.json`.

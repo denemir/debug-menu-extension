@@ -4,7 +4,7 @@ import { aliasShell, parseAliases } from './aliases';
 import { pathContext } from './config';
 import { relativeInside, resolvePath, shortLabel } from './paths';
 import { guessArea, packageManager, Project } from './project';
-import { aliasExecution, commandExecution, Execution, scriptExecution, shellExecution } from './runner';
+import { aliasExecution, commandExecution, Execution, isScript, scriptExecution, shellExecution } from './runner';
 import { AliasSource } from './terminals';
 import { GroupView, ItemView, OptionsView, Origin, PathEntryView } from './shared';
 
@@ -79,6 +79,7 @@ async function loadAliasFile(entry: PathEntryView): Promise<Group> {
 			kind: 'alias',
 			name: alias.name,
 			detail: alias.detail,
+			editable: alias.span !== undefined,
 			area: guessArea(alias.detail, relativePath(file)),
 			openable: true,
 			source: { file, line: alias.line },
@@ -102,12 +103,13 @@ async function loadScripts(entry: PathEntryView, options: OptionsView): Promise<
 		const extensions = new Set(options.scalars.scriptExtensions.map(e => '.' + e.toLowerCase().replace(/^\./, '')));
 		const files = isFolder
 			? (await fs.promises.readdir(location, { withFileTypes: true }))
-				.filter(e => !e.isDirectory() && extensions.has(path.extname(e.name).toLowerCase()) && !/\.(d|test|spec)\.\w+$/.test(e.name))
+				.filter(e => !e.isDirectory() && (!path.extname(e.name) || extensions.has(path.extname(e.name).toLowerCase())))
 				.map(e => path.join(location, e.name))
 				.sort((a, b) => a.localeCompare(b))
 			: [location];
-		group.items = await Promise.all(files.map(async (file): Promise<Item> => {
-			const text = await readStart(file);
+		const scripts = (await Promise.all(files.map(async file => ({ file, text: await readStart(file) }))))
+			.filter(({ file, text }) => !isFolder || isScript(path.basename(file), text, extensions));
+		group.items = scripts.map(({ file, text }): Item => {
 			const cwd = options.scalars.scriptCwd === 'script' ? path.dirname(file) : workspaceRoot(file) ?? path.dirname(file);
 			return {
 				id: `script:${file}`,
@@ -117,9 +119,9 @@ async function loadScripts(entry: PathEntryView, options: OptionsView): Promise<
 				area: guessArea(text, relativePath(file)),
 				openable: true,
 				source: { file, line: 0 },
-				execution: scriptExecution(file, cwd),
+				execution: scriptExecution(file, cwd, text),
 			};
-		}));
+		});
 	} catch (e) {
 		group.problem = `Could not read this location: ${(e as Error).message}`;
 	}

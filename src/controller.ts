@@ -4,9 +4,10 @@ import * as vscode from 'vscode';
 import { Action, listActions } from './actions';
 import { addNamed, addPath, exportPresets, loadOptions, pathContext, removeEntry, setPresetsFile, setScalar } from './config';
 import { readBranch, readFileHistory } from './git';
-import { relativeInside } from './paths';
+import { relativeInside, toPortable } from './paths';
 import { isValidScalar, PRESETS_FILE, toServer, toShortcut } from './presets';
 import { areaOfFile, findProjects, findSolutions, Project, projectOf } from './project';
+import { aliasShell, writeAlias } from './aliases';
 import { Runner } from './runner';
 import { checkServer, listServers } from './servers';
 import { ActionView, FileView, GroupView, PathList, State, ToHost } from './shared';
@@ -43,7 +44,7 @@ export class Controller implements vscode.Disposable {
 		this.currentTerminal = new CurrentTerminal(this.runner, path.join(extensionPath, 'media', 'run-alias.sh').replace(/\\/g, '/'));
 		this.state = {
 			context: { hasWorkspace: false, projects: [] },
-			groups: [], runs: {}, actions: [], servers: [],
+			groups: [], runs: {}, actions: [], servers: [], aliasSaves: 0,
 			options: loadOptions(),
 			pins: memento.get<string[]>(PINS, []),
 			area: memento.get<State['area']>(AREA, 'all'),
@@ -246,6 +247,9 @@ export class Controller implements vscode.Disposable {
 
 	async browsePath(list: PathList): Promise<void> {
 		const isAlias = list === 'aliasFiles';
+		if (isAlias && await this.suggestAliasFiles()) {
+			return;
+		}
 		const picked = await vscode.window.showOpenDialog({
 			canSelectFiles: isAlias, canSelectFolders: !isAlias, canSelectMany: true,
 			title: isAlias ? 'Choose alias files' : 'Choose script folders',
@@ -255,6 +259,67 @@ export class Controller implements vscode.Disposable {
 		for (const uri of picked ?? []) {
 			await addPath(list, uri.fsPath);
 		}
+	}
+
+	/** Offers the usual shell files, which file dialogs often hide. Returns false when the user wants to browse. */
+	private async suggestAliasFiles(): Promise<boolean> {
+		const { home } = pathContext();
+		const added = new Set(this.state.options.aliasFiles.map(e => e.resolved));
+		const extra = path.join(home, '.bashrc.d');
+		const extras = fs.existsSync(extra) ? (await fs.promises.readdir(extra)).map(name => path.join(extra, name)) : [];
+		const files = [...['.bash_aliases', '.aliases', '.bashrc', '.bash_profile', '.zsh_aliases', '.zshrc'].map(name => path.join(home, name)), ...extras]
+			.filter(file => !added.has(file) && fs.statSync(file, { throwIfNoEntry: false })?.isFile());
+		if (!files.length) {
+			return false;
+		}
+		const browse: vscode.QuickPickItem & { file?: string } = { label: '$(folder-opened) Browse for another file…' };
+		const picked = await vscode.window.showQuickPick(
+			[...files.map(file => ({ label: toPortable(file, pathContext()), file })), browse],
+			{ placeHolder: 'Choose an alias file' });
+		if (picked?.file) {
+			await addPath('aliasFiles', picked.file);
+		}
+		return picked !== browse;
+	}
+
+	private async saveAlias(groupId: string, id: string | undefined, name: string, command: string): Promise<void> {
+		const group = this.groups.find(g => g.id === groupId && g.kind === 'alias');
+		const item = id === undefined ? undefined : group?.items.find(i => i.id === id);
+		if (!group || (id !== undefined && !item)) {
+			throw new Error('That alias is no longer in the file.');
+		}
+		const document = await vscode.workspace.openTextDocument(vscode.Uri.file(group.full));
+		if (document.isDirty) {
+			throw new Error(`Save or undo your open changes in ${path.basename(group.full)} first.`);
+		}
+		const shell = aliasShell(group.full);
+		const original = document.getText();
+		const change = writeAlias(original, shell, name, command, item?.name);
+		if (item && change.before === change.after) {
+			return this.update({ aliasSaves: this.state.aliasSaves + 1 });
+		}
+		if (item) {
+			const detail = `Before:\n${change.before}\n\nAfter:\n${change.after}\n\nFile: ${group.full}`;
+			if (await vscode.window.showWarningMessage(`Save changes to "${item.name}"?`, { modal: true, detail }, 'Save') !== 'Save') {
+				return;
+			}
+			if (document.getText() !== original) {
+				throw new Error('The file changed in the meantime. Try again.');
+			}
+		}
+		const edit = new vscode.WorkspaceEdit();
+		edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), change.text);
+		if (!await vscode.workspace.applyEdit(edit) || !await document.save()) {
+			throw new Error(`${path.basename(group.full)} could not be saved. Check that you can write to it.`);
+		}
+		if (item && item.name !== name && this.state.pins.includes(item.id)) {
+			const renamed = `alias:${group.full}:${name}`;
+			const pins = this.state.pins.map(p => p === item.id ? renamed : p);
+			await this.memento.update(PINS, pins);
+			this.update({ pins });
+		}
+		this.update({ aliasSaves: this.state.aliasSaves + 1 });
+		await this.reload();
 	}
 
 	async selectPresets(): Promise<void> {
@@ -307,6 +372,7 @@ export class Controller implements vscode.Disposable {
 				await this.memento.update(PINS, next);
 				return this.update({ pins: next });
 			}
+			case 'saveAlias': return this.saveAlias(message.group, message.id, message.name.trim(), message.command.trim());
 			case 'area':
 				await this.memento.update(AREA, message.area);
 				return this.update({ area: message.area });
