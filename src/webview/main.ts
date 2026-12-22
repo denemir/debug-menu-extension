@@ -6,11 +6,11 @@ import { serversTab } from './serversTab';
 
 declare function acquireVsCodeApi(): { postMessage(message: ToHost): void; getState(): UiState | undefined; setState(state: UiState): void };
 
-export interface UiState { tab: string; search: string; collapsed: string[]; hiddenKinds: string[] }
+export interface UiState { tab: string; search: string; collapsed: string[]; hiddenKinds: string[]; podSearch: string; onlyProblems: boolean }
 
 const vscode = acquireVsCodeApi();
 export const post = (message: ToHost) => vscode.postMessage(message);
-export const ui: UiState = { tab: 'debug', search: '', collapsed: ['details'], hiddenKinds: [], ...vscode.getState() };
+export const ui: UiState = { tab: 'debug', search: '', collapsed: ['details'], hiddenKinds: [], podSearch: '', onlyProblems: false, ...vscode.getState() };
 export function saveUi(change: Partial<UiState>) {
 	Object.assign(ui, change);
 	vscode.setState(ui);

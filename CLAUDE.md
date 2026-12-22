@@ -47,6 +47,10 @@ Red Hat Enterprise Linux is the main target, though development happens on Windo
 
 `src/environment.ts` holds the per-system defaults. The user can override the detected system, so use `options.environment.active` for what to list or suggest, but `process.platform` for how to start a process.
 
+### Pods
+
+`src/kube.ts` turns kubectl's JSON into services and pods and has no side effects. `src/clusters.ts` runs kubectl, always with an explicit `--context` so that the user's current context is never used or changed. Tests replace `Clusters.kubectl`; the `cluster` job in `.github/workflows/test.yml` runs `src/test/cluster` against a real kind cluster. To run those tests elsewhere, set `DEBUG_MENU_CLUSTER` to a context, but only for a throwaway cluster: they stop and restart services in its `demo` namespace.
+
 ### Settings and presets
 
 `src/config.ts` joins list settings across user settings, workspace settings and the presets file. For single values, a setting the user has set wins over presets. To add a single-value setting, update `Scalars` and `SCALARS` in `src/shared.ts`, `SCALAR_CHECKS` in `src/presets.ts`, `contributes.configuration` in `package.json`, and `media/presets.schema.json`.

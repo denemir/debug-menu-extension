@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Action, listActions } from './actions';
+import { Clusters } from './clusters';
 import { addNamed, addPath, exportPresets, loadOptions, pathContext, removeEntry, setPresetsFile, setScalar } from './config';
 import { commonAliasFiles, isEnvironment, setEnvironment } from './environment';
 import { readBranch, readFileHistory } from './git';
@@ -22,6 +23,7 @@ const AREA = 'area';
 export class Controller implements vscode.Disposable {
 	readonly runner = new Runner();
 	private readonly currentTerminal: CurrentTerminal;
+	readonly clusters: Clusters;
 	state: State;
 
 	private readonly updated = new vscode.EventEmitter<Partial<State>>();
@@ -43,9 +45,10 @@ export class Controller implements vscode.Disposable {
 
 	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void, extensionPath: string) {
 		this.currentTerminal = new CurrentTerminal(this.runner, path.join(extensionPath, 'media', 'run-alias.sh').replace(/\\/g, '/'));
+		this.clusters = new Clusters(this.runner, memento, clusters => this.update({ clusters }));
 		this.state = {
 			context: { hasWorkspace: false, projects: [] },
-			groups: [], runs: {}, actions: [], servers: [], aliasSaves: 0,
+			groups: [], runs: {}, actions: [], servers: [], clusters: [], aliasSaves: 0,
 			options: loadOptions(),
 			pins: memento.get<string[]>(PINS, []),
 			area: memento.get<State['area']>(AREA, 'all'),
@@ -61,7 +64,7 @@ export class Controller implements vscode.Disposable {
 			}
 		};
 		this.subscriptions.push(
-			this.runner, this.currentTerminal, this.updated, projectFiles, gitFiles,
+			this.runner, this.currentTerminal, this.clusters, this.updated, projectFiles, gitFiles,
 			projectFiles.onDidChange(onProjectFile), projectFiles.onDidCreate(onProjectFile), projectFiles.onDidDelete(onProjectFile),
 			gitFiles.onDidChange(context), gitFiles.onDidCreate(context), gitFiles.onDidDelete(context),
 			this.runner.onDidChange(runs => {
@@ -94,6 +97,7 @@ export class Controller implements vscode.Disposable {
 			groups: groups.map((group): GroupView => ({ ...group, items: group.items.map(({ execution: _, source: __, alias: ___, ...item }) => item) })),
 			servers: listServers(options, projects, this.state.servers),
 		});
+		this.clusters.configure(options);
 		this.watchSources();
 		this.scheduleServerChecks();
 		await this.refreshContext();
@@ -189,6 +193,7 @@ export class Controller implements vscode.Disposable {
 			void this.checkServers();
 		}
 		this.serversVisible = visible;
+		this.clusters.setVisible(visible);
 		this.scheduleServerChecks();
 	}
 
@@ -392,6 +397,11 @@ export class Controller implements vscode.Disposable {
 				}
 				return;
 			}
+			case 'addCluster': return this.clusters.add();
+			case 'loadCluster': return this.clusters.load(message.id);
+			case 'workload': return this.clusters.act(message.cluster, message.key, message.action, this.state.options.scalars.confirmBeforeRun);
+			case 'loadEvents': return this.clusters.loadEvents(message.cluster, message.key);
+			case 'podLogs': return this.clusters.logs(message.cluster, message.key, message.pod, message.previous);
 			case 'browsePath': return this.browsePath(message.list);
 			case 'addPath': return message.value.trim() ? addPath(message.list, message.value.trim()) : undefined;
 			case 'addShortcut': {

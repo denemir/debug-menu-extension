@@ -142,6 +142,17 @@ button.icon-button:hover { background: var(--vscode-toolbar-hoverBackground); }
 .add { padding: 10px 12px; }
 summary { cursor: pointer; }
 
+.dot.inline { margin: 0; }
+.pods-title { margin-top: 8px; border-top: 1px solid var(--line); }
+.chip[aria-pressed='true'] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.stale { opacity: 0.6; }
+.item-name .detail.bad, .count.bad { color: var(--bad); }
+.pod { padding: 6px 0 0; border-top: 1px solid var(--line); font-size: 0.95em; }
+.pod .reason, .events { padding-top: 3px; overflow-wrap: anywhere; user-select: text; }
+.events { color: var(--muted); font-size: 0.95em; }
+.events li { padding: 1px 0 1px 8px; border-left: 2px solid var(--warn); margin-top: 3px; }
+.pod .links { padding-top: 4px; }
+
 /* Forms and options */
 .form { display: grid; gap: 8px; margin-top: 10px; }
 .field { display: grid; gap: 3px; }

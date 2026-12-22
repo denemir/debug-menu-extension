@@ -8,6 +8,53 @@ export type Origin = 'user' | 'workspace' | 'preset';
 export interface ShortcutDef { name: string; command: string; cwd?: string; area?: Area }
 export interface ServerDef { name: string; url: string; area?: Area }
 
+/** A Kubernetes context to show pods from. Without a namespace, all of them are shown. */
+export interface ClusterDef { name: string; context: string; namespace?: string; kubeconfig?: string }
+
+export type WorkloadAction = 'restart' | 'start' | 'stop';
+
+export interface PodView {
+	name: string;
+	namespace: string;
+	/** Kubernetes' own word for its state, such as CrashLoopBackOff. */
+	reason: string;
+	health: 'ok' | 'waiting' | 'bad';
+	ready: string;
+	restarts: number;
+	created?: string;
+	/** Why it isn't healthy. */
+	details: string[];
+	/** A container that has crashed before, whose earlier logs can be read. */
+	crashed?: string;
+}
+
+/** A service: a deployment, stateful set or daemon set with its pods. */
+export interface WorkloadView {
+	key: string;
+	kind: string;
+	name: string;
+	namespace: string;
+	status: 'up' | 'starting' | 'degraded' | 'down' | 'stopped';
+	ready: number;
+	desired: number;
+	images: string[];
+	note?: string;
+	pods: PodView[];
+	actions: WorkloadAction[];
+}
+
+export interface ClusterView extends ClusterDef {
+	id: string;
+	origin: Origin;
+	status: 'unknown' | 'loading' | 'ok' | 'error';
+	problem?: string;
+	workloads: WorkloadView[];
+	/** What is being done to a service right now, by workload key. */
+	busy: Record<string, string>;
+	/** Recent warnings by pod name, loaded on request. */
+	events: Record<string, string[]>;
+}
+
 export interface Scalars {
 	includePackageScripts: boolean;
 	detectServers: boolean;
@@ -18,6 +65,7 @@ export interface Scalars {
 	confirmBeforeRun: boolean;
 	confirmAliasEdits: boolean;
 	serverCheckInterval: number;
+	podCheckInterval: number;
 }
 
 export interface ItemView {
@@ -120,6 +168,7 @@ export interface OptionsView {
 	scriptLocations: PathEntryView[];
 	shortcuts: (ShortcutDef & { origin: Origin })[];
 	servers: (ServerDef & { origin: Origin })[];
+	clusters: (ClusterDef & { origin: Origin })[];
 	scalars: Scalars;
 	/** Settings whose current value comes from the presets file. */
 	fromPreset: string[];
@@ -132,6 +181,7 @@ export interface State {
 	runs: Record<string, RunStatus>;
 	actions: ActionView[];
 	servers: ServerView[];
+	clusters: ClusterView[];
 	options: OptionsView;
 	area: AreaFilter;
 	/** Goes up each time an alias is saved, so that its form can close. */
@@ -153,11 +203,16 @@ export type ToHost =
 	| { type: 'area'; area: AreaFilter }
 	| { type: 'checkServers'; id?: string }
 	| { type: 'openServer'; id: string }
+	| { type: 'addCluster' }
+	| { type: 'loadCluster'; id: string }
+	| { type: 'workload'; cluster: string; key: string; action: WorkloadAction }
+	| { type: 'loadEvents'; cluster: string; key: string }
+	| { type: 'podLogs'; cluster: string; key: string; pod: string; previous: boolean }
 	| { type: 'browsePath'; list: PathList }
 	| { type: 'addPath'; list: PathList; value: string }
 	| { type: 'addShortcut'; value: ShortcutDef }
 	| { type: 'addServer'; value: ServerDef }
-	| { type: 'removeEntry'; list: PathList | 'shortcuts' | 'servers'; key: string; origin: Origin }
+	| { type: 'removeEntry'; list: PathList | 'shortcuts' | 'servers' | 'clusters'; key: string; origin: Origin }
 	| { type: 'setEnvironment'; value: EnvironmentChoice }
 	| { type: 'setScalar'; key: keyof Scalars; value: unknown }
 	| { type: 'command'; id: 'openOptions' | 'selectPresets' | 'clearPresets' | 'createPresets' | 'openPresets' | 'openSettings' | 'sourceControl' };
@@ -181,5 +236,6 @@ export const SCALARS: ScalarInfo[] = [
 	{ key: 'revealTerminal', label: 'Show terminal on run', help: 'When to bring the terminal into view.', type: 'enum', choices: [['always', 'Always'], ['silent', 'Only on problems'], ['never', 'Never']] },
 	{ key: 'scriptCwd', label: 'Run scripts from', help: 'The working directory for scripts and aliases.', type: 'enum', choices: [['workspace', 'Workspace folder'], ['script', 'The script\'s own folder']] },
 	{ key: 'serverCheckInterval', label: 'Re-check servers every (seconds)', help: 'Only while the Servers tab is visible. 0 turns this off.', type: 'number' },
+	{ key: 'podCheckInterval', label: 'Refresh pods every (seconds)', help: 'Only while the Servers tab is visible. 0 turns this off.', type: 'number' },
 	{ key: 'scriptExtensions', label: 'Script file types', help: 'Separated by commas. Leave empty to use the usual ones for your environment. Files without an extension are listed if they start with "#!".', type: 'list' },
 ];

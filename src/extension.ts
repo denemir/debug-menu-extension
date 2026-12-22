@@ -25,6 +25,7 @@ export function activate(context: vscode.ExtensionContext): Controller {
 		}),
 		command('addAliasFile', () => controller.browsePath('aliasFiles')),
 		command('addScriptFolder', () => controller.browsePath('scriptLocations')),
+		command('addCluster', () => controller.handle({ type: 'addCluster' })),
 		command('selectPresets', () => controller.selectPresets()),
 		command('createPresets', () => controller.createPresets()),
 	);

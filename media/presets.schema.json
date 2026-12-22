@@ -92,6 +92,37 @@
       "default": [],
       "description": "Servers to check in the Servers tab."
     },
+    "clusters": {
+      "type": "array",
+      "default": [],
+      "description": "Kubernetes contexts to show pods from in the Servers tab.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "context"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name shown in the list."
+          },
+          "context": {
+            "type": "string",
+            "description": "A context from your kubeconfig. Run \"kubectl config get-contexts\" to list them."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Namespace to show. Leave out for all namespaces."
+          },
+          "kubeconfig": {
+            "type": "string",
+            "description": "Kubeconfig file to use instead of the default one."
+          }
+        }
+      }
+    },
     "includePackageScripts": {
       "type": "boolean",
       "default": true,
@@ -161,6 +192,12 @@
       "minimum": 0,
       "default": 0,
       "description": "Seconds between server checks while the Servers tab is visible. 0 turns this off."
+    },
+    "podCheckInterval": {
+      "type": "number",
+      "minimum": 0,
+      "default": 15,
+      "description": "Seconds between pod refreshes while the Servers tab is visible. 0 turns this off."
     }
   }
 }

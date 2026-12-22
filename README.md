@@ -22,6 +22,16 @@ When a workspace has both frontend and backend projects, a filter lets you show 
 
 Shows whether your servers are up. Dev servers are detected from `launchSettings.json`, Vite config and `package.json`. Add others by URL, by port, or as `tcp://host:port` for databases.
 
+### Pods
+
+The Servers tab also shows the services running in Kubernetes, including clusters managed by Rancher. Choose **Connect to pods**, then pick a kubectl context and a namespace. Add as many as you like.
+
+- Services with problems come first. Click one to see why it is down, its recent warnings, and its logs, including the logs from before a crash.
+- **Redeploy** replaces a service's pods with new ones, like Redeploy in Rancher. It downloads the image again only if the service is set to always pull it. It doesn't build your code.
+- **Stop** shuts down all of a service's pods after you confirm. **Start** brings back the same number.
+
+This needs `kubectl` (or OpenShift's `oc`) and uses the login you already have. For Rancher, download the kubeconfig file from the cluster's page and choose **Use another kubeconfig file…**. Your Rancher or Kubernetes account decides what you can see and do.
+
 ## Options tab
 
 Choose your environment, add alias files and script folders, choose a presets file, or open the full options window.
