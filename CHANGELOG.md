@@ -4,8 +4,12 @@ All notable changes to the "debug-menu-extension" extension will be documented i
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-22
 
-- Sidebar with Debug, Servers and Options tabs
-- Full options window and presets files
+First version.
+
+- Debug tab: branch and file details, quick actions, and scripts, aliases and shortcuts grouped by where they come from
+- Aliases run in the current terminal, and can be added and edited from the menu
+- Servers tab: check whether servers are up
 - Pods: see the state of Kubernetes services, read their logs, and redeploy, stop or start them
+- Options: presets files, environment detection, and a full options window

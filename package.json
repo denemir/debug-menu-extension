@@ -2,7 +2,7 @@
   "name": "debug-menu-extension",
   "displayName": "Debug Menu",
   "description": "A sidebar for running scripts and aliases, checking servers, and seeing branch and file details in TypeScript/React and C# projects.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "denemir",
   "repository": {
     "type": "git",
