@@ -1,31 +1,34 @@
 import * as vscode from 'vscode';
+import { Controller } from './controller';
+import { OptionsPanel, SidebarProvider } from './views';
 
-export function activate(context: vscode.ExtensionContext) {
-	// The command ID must match contributes.commands in package.json
-	const disposable = vscode.commands.registerCommand('debug-menu-extension.helloWorld', () => {
-		const panel = vscode.window.createWebviewPanel(
-			'debugMenu',
-			'Debug Menu',
-			vscode.ViewColumn.One,
-		);
-		panel.webview.html = getHtml();
-	});
+/** Returns the controller so that tests can inspect the running extension. */
+export function activate(context: vscode.ExtensionContext): Controller {
+	const options = new OptionsPanel(context.extensionUri, () => controller);
+	const controller = new Controller(context.workspaceState, () => options.show());
 
-	context.subscriptions.push(disposable);
+	const command = (id: string, run: () => unknown) => vscode.commands.registerCommand(`debugMenu.${id}`, run);
+	context.subscriptions.push(
+		controller,
+		vscode.window.registerWebviewViewProvider('debugMenu.sidebar', new SidebarProvider(context.extensionUri, () => controller)),
+		command('refresh', () => controller.reload()),
+		command('openOptions', () => options.show()),
+		command('runScript', async () => {
+			if (!controller.state.groups.length) {
+				await controller.reload();
+			}
+			try {
+				await controller.pickAndRun();
+			} catch (e) {
+				vscode.window.showErrorMessage(`Debug Menu: ${(e as Error).message}`);
+			}
+		}),
+		command('addAliasFile', () => controller.browsePath('aliasFiles')),
+		command('addScriptFolder', () => controller.browsePath('scriptLocations')),
+		command('selectPresets', () => controller.selectPresets()),
+		command('createPresets', () => controller.createPresets()),
+	);
+
+	controller.reload().catch(e => console.error('Debug Menu:', e));
+	return controller;
 }
-
-function getHtml(): string {
-	return `<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none';">
-	<title>Debug Menu</title>
-</head>
-<body>
-	<h1>Hello World!</h1>
-</body>
-</html>`;
-}
-
-export function deactivate() {}

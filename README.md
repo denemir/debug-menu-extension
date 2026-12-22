@@ -1,2 +1,58 @@
-# debug-menu-extension
-A simple VSCode debug menu extension.
+# Debug Menu
+
+A VS Code sidebar for everyday debugging in TypeScript/React and C# projects.
+
+## Debug tab
+
+- **Branch and file details:** the current branch, uncommitted changes, and the open file's problems, project and last change. Click it for more.
+- **Quick actions:** type-check, lint or test the current file, debug in the browser, `dotnet` build, test and watch, insert a log line, and find leftover debug statements. Only the ones that fit your project are shown.
+- **Scripts and aliases:** everything you can run, grouped by the file or folder it comes from. Press the play button to run an item, or click its name to add arguments, pin it, or open its source. You can also use **Debug Menu: Run Script or Alias…** in the Command Palette.
+
+| Badge | Color | What it is |
+|---|---|---|
+| A | Purple | Alias or function from an alias file |
+| S | Blue | Script file |
+| P | Green | `package.json` script |
+| C | Orange | Your own shortcut |
+
+When a workspace has both frontend and backend projects, a filter lets you show one or the other.
+
+## Servers tab
+
+Shows whether your servers are up. Dev servers are detected from `launchSettings.json`, Vite config and `package.json`. Add others by URL, by port, or as `tcp://host:port` for databases.
+
+## Options tab
+
+Add alias files and script folders, choose a presets file, or open the full options window.
+
+## Presets
+
+A presets file holds options that a team or another machine can reuse. A `.debugmenu.json` file in the workspace folder is used automatically. Create one from your current options with **Debug Menu: Create Presets File**.
+
+```json
+{
+	"name": "My project",
+	"aliasFiles": ["scripts/aliases.sh", "~/.bash_aliases"],
+	"scriptLocations": ["scripts", "~/.../tools/deploy"],
+	"shortcuts": [{ "name": "Start database", "command": "docker compose up -d db", "area": "backend" }],
+	"servers": [{ "name": "API", "url": "http://localhost:5000/health", "area": "backend" }],
+	"serverCheckInterval": 30
+}
+```
+
+Paths can be written so they work wherever the repository is:
+
+| Path | Meaning |
+|---|---|
+| `scripts` | Relative to the workspace folder |
+| `~/bin` | In your home folder |
+| `~/.../tools/deploy.sh` | Wherever `tools/deploy.sh` is in or around the workspace |
+| `${env:TOOLS}/run.ps1` | Uses an environment variable |
+
+A full path from another machine also works when it points into a repository with the same layout.
+
+## Good to know
+
+- The extension runs scripts from your workspace, so it only works in trusted workspaces.
+- Shell scripts and Bash aliases need Git Bash on Windows. Set `debugMenu.bashPath` if it isn't found.
+- PowerShell scripts run with the `Bypass` execution policy.

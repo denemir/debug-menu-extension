@@ -1,7 +1,7 @@
 {
   "name": "debug-menu-extension",
-  "displayName": "Debug Menu Extension",
-  "description": "A simple debug menu used for a Typescript/React project.",
+  "displayName": "Debug Menu",
+  "description": "A sidebar for running scripts and aliases, checking servers, and seeing branch and file details in TypeScript/React and C# projects.",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.150.0"
@@ -12,10 +12,262 @@
   "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "debugMenu",
+          "title": "Debug Menu",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "debugMenu": [
+        {
+          "type": "webview",
+          "id": "debugMenu.sidebar",
+          "name": "Debug Menu",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
     "commands": [
       {
-        "command": "debug-menu-extension.helloWorld",
-        "title": "Hello World"
+        "command": "debugMenu.runScript",
+        "title": "Run Script or Alias…",
+        "category": "Debug Menu",
+        "icon": "$(play)"
+      },
+      {
+        "command": "debugMenu.refresh",
+        "title": "Refresh",
+        "category": "Debug Menu",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "debugMenu.openOptions",
+        "title": "Open Advanced Options",
+        "category": "Debug Menu",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "debugMenu.addAliasFile",
+        "title": "Add Alias File…",
+        "category": "Debug Menu"
+      },
+      {
+        "command": "debugMenu.addScriptFolder",
+        "title": "Add Script Folder…",
+        "category": "Debug Menu"
+      },
+      {
+        "command": "debugMenu.selectPresets",
+        "title": "Choose Presets File…",
+        "category": "Debug Menu"
+      },
+      {
+        "command": "debugMenu.createPresets",
+        "title": "Create Presets File",
+        "category": "Debug Menu"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "debugMenu.runScript",
+          "when": "view == debugMenu.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "debugMenu.refresh",
+          "when": "view == debugMenu.sidebar",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Debug Menu",
+      "properties": {
+        "debugMenu.presetsFile": {
+          "type": "string",
+          "default": "",
+          "description": "A JSON file with predefined options. When empty, .debugmenu.json in the workspace folder is used if it exists. Supports ~, ${workspaceFolder}, ${env:NAME}, workspace-relative paths, and \"...\" for any folders in between."
+        },
+        "debugMenu.aliasFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Files that define aliases (Bash, Zsh, PowerShell or JSON). Supports ~, ${workspaceFolder}, ${env:NAME}, workspace-relative paths, and \"...\" for any folders in between."
+        },
+        "debugMenu.scriptLocations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Folders or files with scripts to list. Supports ~, ${workspaceFolder}, ${env:NAME}, workspace-relative paths, and \"...\" for any folders in between."
+        },
+        "debugMenu.shortcuts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name shown in the list."
+              },
+              "command": {
+                "type": "string",
+                "description": "Command to run in the terminal."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Folder to run in. Defaults to the workspace folder."
+              },
+              "area": {
+                "type": "string",
+                "enum": [
+                  "frontend",
+                  "backend"
+                ],
+                "description": "Shown when filtering by this kind of work."
+              }
+            }
+          },
+          "default": [],
+          "description": "Your own commands to show next to the scripts."
+        },
+        "debugMenu.servers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "url"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Name shown in the list."
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "A URL, a port, or tcp://host:port."
+              },
+              "area": {
+                "type": "string",
+                "enum": [
+                  "frontend",
+                  "backend"
+                ],
+                "description": "Shown when filtering by this kind of work."
+              }
+            }
+          },
+          "default": [],
+          "description": "Servers to check in the Servers tab."
+        },
+        "debugMenu.includePackageScripts": {
+          "type": "boolean",
+          "default": true,
+          "description": "List the scripts of every package.json in the workspace."
+        },
+        "debugMenu.detectServers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Suggest servers from launchSettings.json, Vite config and package.json."
+        },
+        "debugMenu.scriptExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "sh",
+            "bash",
+            "zsh",
+            "ps1",
+            "cmd",
+            "bat",
+            "js",
+            "mjs",
+            "cjs",
+            "ts",
+            "py"
+          ],
+          "description": "File types to list from script folders."
+        },
+        "debugMenu.scriptCwd": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "script"
+          ],
+          "default": "workspace",
+          "enumDescriptions": [
+            "The workspace folder",
+            "The folder the script is in"
+          ],
+          "description": "Where scripts run from."
+        },
+        "debugMenu.revealTerminal": {
+          "type": "string",
+          "enum": [
+            "always",
+            "silent",
+            "never"
+          ],
+          "default": "always",
+          "description": "When to show the terminal after running something. \"silent\" shows it only on problems."
+        },
+        "debugMenu.confirmBeforeRun": {
+          "type": "boolean",
+          "default": false,
+          "description": "Ask before running a script, alias or shortcut."
+        },
+        "debugMenu.serverCheckInterval": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Seconds between server checks while the Servers tab is visible. 0 turns this off."
+        },
+        "debugMenu.bashPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The Bash to use for shell scripts and aliases. When empty, Git Bash is found automatically on Windows."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "debugMenu",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The item to run."
+          }
+        }
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": ".debugmenu.json",
+        "url": "./media/presets.schema.json"
       }
     ]
   },
@@ -34,19 +286,27 @@
     "test": "vscode-test"
   },
   "devDependencies": {
-    "@types/vscode": "^1.150.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
-    "typescript-eslint": "^8.61.1",
-    "eslint": "^10.5.0",
+    "@types/vscode": "^1.150.0",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0",
     "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
     "npm-run-all": "^4.1.5",
     "typescript": "^6.0.3",
-    "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "typescript-eslint": "^8.61.1"
   },
   "resolutions": {
     "diff": "^8.0.4",
     "serialize-javascript": "^7.0.6"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Debug Menu runs scripts from the workspace, so it needs a trusted workspace."
+    },
+    "virtualWorkspaces": false
   }
 }

@@ -1,0 +1,370 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { Action, listActions } from './actions';
+import { addNamed, addPath, exportPresets, loadOptions, pathContext, removeEntry, setPresetsFile, setScalar } from './config';
+import { readBranch, readFileHistory } from './git';
+import { relativeInside } from './paths';
+import { isValidScalar, PRESETS_FILE, toServer, toShortcut } from './presets';
+import { areaOfFile, findProjects, findSolutions, Project, projectOf } from './project';
+import { Runner, Runnable } from './runner';
+import { checkServer, listServers } from './servers';
+import { ActionView, FileView, GroupView, PathList, State, ToHost } from './shared';
+import { Group, Item, loadGroups } from './sources';
+
+const PINS = 'pins';
+const AREA = 'area';
+
+/** Holds the state behind every open view, keeps it up to date, and carries out what the views ask for. */
+export class Controller implements vscode.Disposable {
+	readonly runner = new Runner();
+	state: State;
+
+	private readonly updated = new vscode.EventEmitter<Partial<State>>();
+	/** Fires with the parts of the state that changed. */
+	readonly onDidUpdate = this.updated.event;
+
+	private projects: Project[] = [];
+	private solutions: string[] = [];
+	private groups: Group[] = [];
+	private actions: Action[] = [];
+	private currentFile?: string;
+	private sourceWatchers: vscode.Disposable[] = [];
+	private serverTimer?: NodeJS.Timeout;
+	private serversVisible = false;
+	private readonly timers = new Map<string, NodeJS.Timeout>();
+	private readonly subscriptions: vscode.Disposable[] = [];
+	private reloads = 0;
+	private contextReads = 0;
+
+	constructor(private readonly memento: vscode.Memento, private readonly openOptions: () => void) {
+		this.state = {
+			context: { hasWorkspace: false, projects: [] },
+			groups: [], runs: {}, actions: [], servers: [],
+			options: loadOptions(),
+			pins: memento.get<string[]>(PINS, []),
+			area: memento.get<State['area']>(AREA, 'all'),
+		};
+
+		const reload = () => this.later('reload', 250, () => this.reload());
+		const context = () => this.later('context', 200, () => this.refreshContext());
+		const projectFiles = vscode.workspace.createFileSystemWatcher('**/{package.json,*.csproj,*.sln,*.slnx,launchSettings.json}');
+		const gitFiles = vscode.workspace.createFileSystemWatcher('**/.git/{HEAD,index,MERGE_HEAD}');
+		const onProjectFile = (uri: vscode.Uri) => {
+			if (!/[\\/](node_modules|bin|obj|\.vscode-test)[\\/]/.test(uri.fsPath)) {
+				reload();
+			}
+		};
+		this.subscriptions.push(
+			this.runner, this.updated, projectFiles, gitFiles,
+			projectFiles.onDidChange(onProjectFile), projectFiles.onDidCreate(onProjectFile), projectFiles.onDidDelete(onProjectFile),
+			gitFiles.onDidChange(context), gitFiles.onDidCreate(context), gitFiles.onDidDelete(context),
+			this.runner.onDidChange(runs => {
+				this.update({ runs });
+				context();
+			}),
+			vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('debugMenu') && reload()),
+			vscode.workspace.onDidChangeWorkspaceFolders(reload),
+			vscode.workspace.onDidSaveTextDocument(context),
+			vscode.window.onDidChangeActiveTextEditor(context),
+			vscode.window.onDidChangeWindowState(e => e.focused && context()),
+			vscode.languages.onDidChangeDiagnostics(e => e.uris.some(u => u.fsPath === this.currentFile) && context()),
+		);
+	}
+
+	/** Re-reads settings, presets, projects and script locations. */
+	async reload(): Promise<void> {
+		const turn = ++this.reloads;
+		const options = loadOptions();
+		const [projects, solutions] = await Promise.all([findProjects(), findSolutions()]);
+		const groups = await loadGroups(options, projects);
+		if (turn !== this.reloads) {
+			return; // A newer reload has started
+		}
+		this.projects = projects;
+		this.solutions = solutions;
+		this.groups = groups;
+		this.update({
+			options,
+			groups: groups.map((group): GroupView => ({ ...group, items: group.items.map(({ execution: _, source: __, ...item }) => item) })),
+			servers: listServers(options, projects, this.state.servers),
+		});
+		this.watchSources();
+		this.scheduleServerChecks();
+		await this.refreshContext();
+	}
+
+	private watchSources() {
+		vscode.Disposable.from(...this.sourceWatchers).dispose();
+		const { aliasFiles, scriptLocations, presets } = this.state.options;
+		const reload = () => this.later('reload', 250, () => this.reload());
+		const files = [...aliasFiles.map(e => e.resolved), presets.path && path.isAbsolute(presets.path) ? presets.path : undefined];
+		const patterns = files.filter(f => f !== undefined).map(f => new vscode.RelativePattern(vscode.Uri.file(path.dirname(f)), path.basename(f)));
+		for (const { resolved } of scriptLocations) {
+			if (resolved) {
+				const isFolder = fs.statSync(resolved, { throwIfNoEntry: false })?.isDirectory();
+				patterns.push(new vscode.RelativePattern(vscode.Uri.file(isFolder ? resolved : path.dirname(resolved)), isFolder ? '*' : path.basename(resolved)));
+			}
+		}
+		// Pick up a presets file that is added later
+		patterns.push(...pathContext().folders.map(f => new vscode.RelativePattern(vscode.Uri.file(f), PRESETS_FILE)));
+		this.sourceWatchers = patterns.map(pattern => {
+			const watcher = vscode.workspace.createFileSystemWatcher(pattern);
+			watcher.onDidChange(reload);
+			watcher.onDidCreate(reload);
+			watcher.onDidDelete(reload);
+			return watcher;
+		});
+	}
+
+	/** Re-reads the branch and the details of the current file. */
+	async refreshContext(): Promise<void> {
+		const turn = ++this.contextReads;
+		const active = vscode.window.activeTextEditor;
+		const visible = vscode.window.visibleTextEditors;
+		// A focused webview has no active text editor: keep showing the file that is still on screen
+		const editor = active?.document.uri.scheme === 'file' ? active : visible.find(e => e.document.uri.fsPath === this.currentFile);
+		const document = editor?.document;
+		this.currentFile = document?.uri.fsPath;
+		const folders = pathContext().folders;
+		const file = this.currentFile;
+		const root = file && folders.some(f => relativeInside(f, file) !== undefined) ? path.dirname(file) : folders[0];
+
+		const [branch, history] = await Promise.all([
+			root ? readBranch(root) : undefined,
+			file ? readFileHistory(file) : undefined,
+		]);
+		if (turn !== this.contextReads) {
+			return;
+		}
+		this.actions = listActions(this.projects, this.solutions, this.state.servers, file);
+		this.update({
+			context: {
+				hasWorkspace: folders.length > 0,
+				branch,
+				file: document && { ...this.describeFile(document), ...history },
+				projects: this.projects.map(({ name, tech, area, path: p }) => ({ name, tech, area, path: p })),
+			},
+			actions: this.actions.map(({ id, label, icon, hint, area }): ActionView => ({ id, label, icon, hint, area })),
+		});
+	}
+
+	private describeFile(document: vscode.TextDocument): FileView {
+		const file = document.uri.fsPath;
+		const project = projectOf(file, this.projects);
+		const problems = vscode.languages.getDiagnostics(document.uri);
+		const count = (severity: vscode.DiagnosticSeverity) => problems.filter(p => p.severity === severity).length;
+		const bytes = fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+		return {
+			name: path.basename(file),
+			path: vscode.workspace.asRelativePath(document.uri),
+			language: document.languageId,
+			lines: document.lineCount,
+			size: bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`,
+			area: areaOfFile(file, this.projects),
+			project: project && `${project.name} (${project.tech})`,
+			errors: count(vscode.DiagnosticSeverity.Error),
+			warnings: count(vscode.DiagnosticSeverity.Warning),
+		};
+	}
+
+	async checkServers(id?: string): Promise<void> {
+		const targets = this.state.servers.filter(s => (!id || s.id === id) && s.status !== 'checking');
+		const patch = (serverId: string, change: Partial<State['servers'][number]>) =>
+			this.update({ servers: this.state.servers.map(s => s.id === serverId ? { ...s, ...change } : s) });
+		await Promise.all(targets.map(async server => {
+			patch(server.id, { status: 'checking' });
+			patch(server.id, await checkServer(server.url));
+		}));
+	}
+
+	/** Called by the sidebar, so servers are only polled while someone can see the result. */
+	setServersVisible(visible: boolean) {
+		if (visible && !this.serversVisible) {
+			void this.checkServers();
+		}
+		this.serversVisible = visible;
+		this.scheduleServerChecks();
+	}
+
+	private scheduleServerChecks() {
+		clearInterval(this.serverTimer);
+		const seconds = this.state.options.scalars.serverCheckInterval;
+		if (this.serversVisible && seconds > 0) {
+			this.serverTimer = setInterval(() => void this.checkServers(), Math.max(2, seconds) * 1000);
+		}
+	}
+
+	private findItem(id: string): Item | undefined {
+		return this.groups.flatMap(g => g.items).find(item => item.id === id);
+	}
+
+	async run(id: string, args = ''): Promise<void> {
+		const item = this.findItem(id);
+		if (item) {
+			await this.start(item, args);
+		}
+	}
+
+	private async start(item: Runnable, args: string) {
+		const { confirmBeforeRun, revealTerminal } = this.state.options.scalars;
+		if (confirmBeforeRun && await vscode.window.showWarningMessage(`Run "${item.name}"?`, { modal: true }, 'Run') !== 'Run') {
+			return;
+		}
+		await this.runner.run(item, args, revealTerminal);
+	}
+
+	async pickAndRun(): Promise<void> {
+		type Pick = vscode.QuickPickItem & { id?: string };
+		const icons = { alias: 'symbol-key', script: 'terminal', package: 'package', shortcut: 'zap' };
+		const picks = this.groups.filter(g => g.items.length).flatMap((group): Pick[] => [
+			{ label: group.short, kind: vscode.QuickPickItemKind.Separator },
+			...group.items.map(item => ({ label: `$(${icons[item.kind]}) ${item.name}`, description: item.detail, id: item.id })),
+		]);
+		const picked = await vscode.window.showQuickPick(picks, { placeHolder: 'Run a script, alias or shortcut', matchOnDescription: true });
+		if (picked?.id) {
+			await this.run(picked.id);
+		}
+	}
+
+	async browsePath(list: PathList): Promise<void> {
+		const isAlias = list === 'aliasFiles';
+		const picked = await vscode.window.showOpenDialog({
+			canSelectFiles: isAlias, canSelectFolders: !isAlias, canSelectMany: true,
+			title: isAlias ? 'Choose alias files' : 'Choose script folders',
+			openLabel: 'Add',
+			defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+		});
+		for (const uri of picked ?? []) {
+			await addPath(list, uri.fsPath);
+		}
+	}
+
+	async selectPresets(): Promise<void> {
+		const picked = await vscode.window.showOpenDialog({
+			title: 'Choose a presets file', openLabel: 'Use presets', filters: { JSON: ['json'] },
+			defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+		});
+		if (picked?.[0]) {
+			await setPresetsFile(picked[0].fsPath);
+		}
+	}
+
+	/** Saves the current setup as a presets file in the workspace, or opens the one that is there. */
+	async createPresets(): Promise<void> {
+		const folder = vscode.workspace.workspaceFolders?.[0];
+		if (!folder) {
+			vscode.window.showInformationMessage('Open a folder first. The presets file is saved in it.');
+			return;
+		}
+		const file = path.join(folder.uri.fsPath, PRESETS_FILE);
+		if (!fs.existsSync(file)) {
+			await fs.promises.writeFile(file, exportPresets(this.state.options), { flag: 'wx' });
+		}
+		await vscode.window.showTextDocument(vscode.Uri.file(file));
+	}
+
+	/** Handles a message from a view and reports any failure to the user. */
+	async handle(message: ToHost): Promise<void> {
+		try {
+			await this.dispatch(message);
+		} catch (e) {
+			vscode.window.showErrorMessage(`Debug Menu: ${(e as Error).message}`);
+		}
+	}
+
+	private async dispatch(message: ToHost): Promise<void> {
+		switch (message.type) {
+			case 'run': return this.run(message.id, message.args);
+			case 'stop': return this.runner.stop(message.id);
+			case 'open': {
+				const source = this.findItem(message.id)?.source;
+				if (source) {
+					await vscode.window.showTextDocument(vscode.Uri.file(source.file), { selection: new vscode.Range(source.line, 0, source.line, 0) });
+				}
+				return;
+			}
+			case 'pin': {
+				const { pins } = this.state;
+				const next = pins.includes(message.id) ? pins.filter(p => p !== message.id) : [...pins, message.id];
+				await this.memento.update(PINS, next);
+				return this.update({ pins: next });
+			}
+			case 'area':
+				await this.memento.update(AREA, message.area);
+				return this.update({ area: message.area });
+			case 'action': {
+				const action = this.actions.find(a => a.id === message.id);
+				if (action && 'execution' in action) {
+					// Build, test and similar actions are harmless, so they skip the confirmation
+					await this.runner.run({ id: `action:${action.id}`, name: action.label, execution: action.execution }, '', this.state.options.scalars.revealTerminal);
+				} else if (action) {
+					await action.perform();
+				}
+				return;
+			}
+			case 'checkServers': return this.checkServers(message.id);
+			case 'openServer': {
+				const server = this.state.servers.find(s => s.id === message.id && s.web);
+				if (server) {
+					await vscode.env.openExternal(vscode.Uri.parse(server.url));
+				}
+				return;
+			}
+			case 'browsePath': return this.browsePath(message.list);
+			case 'addPath': return message.value.trim() ? addPath(message.list, message.value.trim()) : undefined;
+			case 'addShortcut': {
+				const shortcut = toShortcut(message.value);
+				return shortcut && addNamed('shortcuts', shortcut);
+			}
+			case 'addServer': {
+				const server = toServer(message.value);
+				if (!server) {
+					throw new Error('Enter a name and an address such as http://localhost:3000, 3000 or tcp://localhost:5432.');
+				}
+				return addNamed('servers', server);
+			}
+			case 'removeEntry': return removeEntry(message.list, message.key, message.origin);
+			case 'setScalar':
+				if (!isValidScalar(message.key, message.value)) {
+					throw new Error('That value is not valid.');
+				}
+				return setScalar(message.key, message.value);
+			case 'command': return this.command(message.id);
+		}
+	}
+
+	private async command(id: Extract<ToHost, { type: 'command' }>['id']): Promise<void> {
+		switch (id) {
+			case 'openOptions': return this.openOptions();
+			case 'selectPresets': return this.selectPresets();
+			case 'clearPresets': return setPresetsFile(undefined);
+			case 'createPresets': return this.createPresets();
+			case 'openPresets': {
+				const file = this.state.options.presets.path;
+				if (file && fs.existsSync(file)) {
+					await vscode.window.showTextDocument(vscode.Uri.file(file));
+				}
+				return;
+			}
+			case 'openSettings': await vscode.commands.executeCommand('workbench.action.openSettings', 'debugMenu'); return;
+			case 'sourceControl': await vscode.commands.executeCommand('workbench.view.scm'); return;
+		}
+	}
+
+	private update(change: Partial<State>) {
+		this.state = { ...this.state, ...change };
+		this.updated.fire(change);
+	}
+
+	private later(key: string, delay: number, fn: () => Promise<void>) {
+		clearTimeout(this.timers.get(key));
+		this.timers.set(key, setTimeout(() => fn().catch(e => console.error('Debug Menu:', e)), delay));
+	}
+
+	dispose() {
+		clearInterval(this.serverTimer);
+		this.timers.forEach(timer => clearTimeout(timer));
+		vscode.Disposable.from(...this.sourceWatchers, ...this.subscriptions).dispose();
+	}
+}

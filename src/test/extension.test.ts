@@ -1,18 +1,169 @@
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as http from 'http';
+import * as net from 'net';
+import * as os from 'os';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import type { Controller } from '../controller';
+import { checkServer } from '../servers';
 
-suite('Extension Test Suite', () => {
-	test('Hello World command opens the Debug Menu panel', async () => {
-		await vscode.commands.executeCommand('debug-menu-extension.helloWorld');
-
-		// The tab list updates asynchronously after the panel is created
-		const isOpen = () => vscode.window.tabGroups.all
-			.flatMap(group => group.tabs)
-			.some(tab => tab.label === 'Debug Menu' && tab.input instanceof vscode.TabInputWebview);
-		for (let i = 0; i < 15 && !isOpen(); i++) {
-			await new Promise(resolve => setTimeout(resolve, 100));
+async function until(what: string, check: () => unknown) {
+	for (let i = 0; i < 200; i++) {
+		if (check()) {
+			return;
 		}
+		await new Promise(resolve => setTimeout(resolve, 100));
+	}
+	assert.fail(`Timed out waiting for ${what}`);
+}
 
-		assert.ok(isOpen());
+suite('Extension in the sample workspace', () => {
+	let controller: Controller;
+	let temp: string;
+	const root = () => vscode.workspace.workspaceFolders![0].uri.fsPath;
+	const items = () => controller.state.groups.flatMap(g => g.items);
+	const find = (name: string) => items().find(i => i.name === name) ?? assert.fail(`No item named ${name}`);
+	const runToEnd = async (id: string, args?: string) => {
+		await controller.handle({ type: 'run', id, args });
+		await until(`${id} to end`, () => controller.state.runs[id] && controller.state.runs[id].state !== 'running');
+		return controller.state.runs[id];
+	};
+
+	suiteSetup(async () => {
+		temp = fs.mkdtempSync(path.join(os.tmpdir(), 'debug menu '));
+		const extension = vscode.extensions.all.find(e => e.packageJSON.name === 'debug-menu-extension')!;
+		controller = await extension.activate();
+		await controller.reload();
+	});
+	suiteTeardown(() => fs.rmSync(temp, { recursive: true }));
+
+	test('Lists each source as its own group', () => {
+		const groups = controller.state.groups.map(g => [g.kind, g.short, g.items.map(i => i.name).join()]);
+		assert.deepStrictEqual(groups, [
+			['shortcut', 'Preset shortcuts', 'Show Node version'],
+			['alias', './aliases.sh', 'gs,logs,greet,build-api,mark'],
+			['script', './scripts', 'args.sh,fail.sh,slow.sh'],
+			['script', './tools/db scripts', 'reset.ps1,seed.cmd'],
+			['script', '~/.../not-here', ''],
+			['package', './web/package.json', 'dev,build,hello'],
+		]);
+		assert.ok(controller.state.groups[4].problem);
+		assert.strictEqual(find('build-api').area, 'backend');
+		assert.deepStrictEqual(controller.state.options.fromPreset, ['serverCheckInterval']);
+	});
+
+	test('Runs a shell script with quoted arguments from the workspace folder', async () => {
+		const out = path.join(temp, 'args.txt').replace(/\\/g, '/');
+		assert.deepStrictEqual(await runToEnd(find('args.sh').id, `"${out}" "two words" $HOME`), { state: 'ok', exitCode: 0 });
+		const [cwd, ...args] = fs.readFileSync(out, 'utf8').trim().split('\n');
+		assert.strictEqual(path.basename(cwd), path.basename(root()));
+		assert.deepStrictEqual(args, ['two words', '$HOME']);
+	});
+
+	test('Runs aliases and functions from an alias file', async () => {
+		const out = path.join(temp, 'alias.txt').replace(/\\/g, '/');
+		assert.strictEqual((await runToEnd(find('mark').id, `"from function" "${out}"`)).state, 'ok');
+		assert.strictEqual(fs.readFileSync(out, 'utf8').trim(), 'from function');
+		assert.strictEqual((await runToEnd(find('greet').id, `there > "${out}"`)).state, 'ok');
+		assert.strictEqual(fs.readFileSync(out, 'utf8').trim(), 'hello there');
+	});
+
+	test('Reports the exit code of a failed script', async () => {
+		assert.deepStrictEqual(await runToEnd(find('fail.sh').id), { state: 'failed', exitCode: 3 });
+	});
+
+	test('Stops a running script', async () => {
+		const { id } = find('slow.sh');
+		await controller.handle({ type: 'run', id });
+		await new Promise(resolve => setTimeout(resolve, 1000));
+		assert.strictEqual(controller.state.runs[id].state, 'running');
+		await controller.handle({ type: 'stop', id });
+		await until('the script to stop', () => controller.state.runs[id].state !== 'running');
+	});
+
+	test('Runs package scripts and shortcuts', async () => {
+		assert.strictEqual((await runToEnd(find('hello').id)).state, 'ok');
+		assert.strictEqual((await runToEnd(find('Show Node version').id)).state, 'ok');
+	});
+
+	(process.platform === 'win32' ? test : test.skip)('Runs PowerShell and batch scripts from a folder with spaces', async () => {
+		const out = path.join(temp, 'ps.txt');
+		assert.strictEqual((await runToEnd(find('reset.ps1').id, `"${out}"`)).state, 'ok');
+		assert.strictEqual(fs.readFileSync(out, 'utf8').trim(), 'reset');
+		const batch = path.join(os.tmpdir(), 'debug-menu-seed.txt');
+		assert.strictEqual((await runToEnd(find('seed.cmd').id, `"two words" ${batch}`)).state, 'ok');
+		assert.strictEqual(fs.readFileSync(batch, 'utf8').trim(), 'two words');
+		fs.rmSync(batch);
+	});
+
+	test('Follows the current file and offers matching actions', async () => {
+		const actionIds = () => controller.state.actions.map(a => a.id);
+		await vscode.window.showTextDocument(vscode.Uri.file(path.join(root(), 'web/src/App.tsx')));
+		await until('App.tsx', () => controller.state.context.file?.name === 'App.tsx');
+		assert.strictEqual(controller.state.context.file?.area, 'frontend');
+		assert.match(controller.state.context.file?.project ?? '', /React 19/);
+		assert.ok(controller.state.context.branch?.name);
+		for (const id of ['browser', 'typecheck', 'lint', 'test', 'build', 'watch', 'log']) {
+			assert.ok(actionIds().includes(id), id);
+		}
+		await vscode.window.showTextDocument(vscode.Uri.file(path.join(root(), 'api/Program.cs')));
+		await until('Program.cs', () => controller.state.context.file?.name === 'Program.cs');
+		assert.strictEqual(controller.state.context.file?.area, 'backend');
+		assert.match(controller.state.context.file?.project ?? '', /\.NET 10 · ASP\.NET Core/);
+		assert.ok(!actionIds().includes('lint'));
+	});
+
+	test('Inserts a log line below the selected variable', async () => {
+		const editor = await vscode.window.showTextDocument(vscode.Uri.file(path.join(root(), 'web/src/App.tsx')));
+		await until('App.tsx', () => controller.state.context.file?.name === 'App.tsx');
+		editor.selection = new vscode.Selection(1, 8, 1, 8);
+		await controller.handle({ type: 'action', id: 'log' });
+		assert.strictEqual(editor.document.lineAt(2).text, '\tconsole.log("title:", title);');
+		await vscode.commands.executeCommand('workbench.action.files.revert');
+	});
+
+	test('Detects servers and tells up from down', async () => {
+		assert.deepStrictEqual(controller.state.servers.map(s => s.url),
+			['tcp://localhost:5432', 'https://localhost:7199', 'http://localhost:5198', 'http://localhost:5199']);
+		const server = http.createServer((req, res) => res.writeHead(req.url === '/broken' ? 500 : 404).end()).listen(0, '127.0.0.1');
+		await new Promise(resolve => server.once('listening', resolve));
+		const { port } = server.address() as net.AddressInfo;
+		assert.strictEqual((await checkServer(`http://localhost:${port}`)).status, 'up');
+		assert.strictEqual((await checkServer(`http://localhost:${port}/broken`)).status, 'error');
+		assert.strictEqual((await checkServer(`tcp://127.0.0.1:${port}`)).status, 'up');
+		await new Promise(resolve => server.close(resolve));
+		assert.strictEqual((await checkServer(`http://localhost:${port}`)).status, 'down');
+		assert.strictEqual((await checkServer(`tcp://127.0.0.1:${port}`)).status, 'down');
+	});
+
+	test('Adds and removes entries in settings', async () => {
+		const settingsFile = path.join(root(), '.vscode', 'settings.json');
+		try {
+			await controller.handle({ type: 'addServer', value: { name: 'Mine', url: '4321' } });
+			await until('the server', () => controller.state.servers.some(s => s.name === 'Mine' && s.url === 'http://localhost:4321'));
+			await controller.handle({ type: 'removeEntry', list: 'servers', key: 'Mine', origin: 'workspace' });
+			await until('its removal', () => !controller.state.servers.some(s => s.name === 'Mine'));
+		} finally {
+			fs.rmSync(path.dirname(settingsFile), { recursive: true, force: true });
+		}
+	});
+
+	test('Opens the sidebar and a single options window', async () => {
+		// The sidebar page reports its tab once its script runs, which also proves the content security policy allows it
+		let loaded = false;
+		const original = controller.setServersVisible;
+		controller.setServersVisible = function (visible) {
+			loaded = true;
+			original.call(this, visible);
+		};
+		await vscode.commands.executeCommand('debugMenu.sidebar.focus');
+		await until('the sidebar page', () => loaded);
+		controller.setServersVisible = original;
+		await vscode.commands.executeCommand('debugMenu.openOptions');
+		await vscode.commands.executeCommand('debugMenu.openOptions');
+		const tabs = () => vscode.window.tabGroups.all.flatMap(g => g.tabs).filter(t => t.label === 'Debug Menu Options');
+		await until('the options window', () => tabs().length > 0);
+		assert.strictEqual(tabs().length, 1);
 	});
 });
