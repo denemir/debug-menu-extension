@@ -145,6 +145,7 @@ summary { cursor: pointer; }
 .dot.inline { margin: 0; }
 .pods-title { margin-top: 8px; border-top: 1px solid var(--line); }
 .chip[aria-pressed='true'] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.renew { padding: 2px 12px 8px 27px; }
 .stale { opacity: 0.6; }
 .item-name .detail.bad, .count.bad { color: var(--bad); }
 .pod { padding: 6px 0 0; border-top: 1px solid var(--line); font-size: 0.95em; }

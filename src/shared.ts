@@ -26,6 +26,7 @@ export interface PodView {
 	details: string[];
 	/** A container that has crashed before, whose earlier logs can be read. */
 	crashed?: string;
+	containers: string[];
 }
 
 /** A service: a deployment, stateful set or daemon set with its pods. */
@@ -49,6 +50,10 @@ export interface ClusterView extends ClusterDef {
 	status: 'unknown' | 'loading' | 'ok' | 'error';
 	problem?: string;
 	workloads: WorkloadView[];
+	/** The login is missing or expired. */
+	needsLogin?: boolean;
+	/** The account may look but not change anything. */
+	readOnly?: boolean;
 	/** What is being done to a service right now, by workload key. */
 	busy: Record<string, string>;
 	/** Recent warnings by pod name, loaded on request. */
@@ -204,6 +209,7 @@ export type ToHost =
 	| { type: 'checkServers'; id?: string }
 	| { type: 'openServer'; id: string }
 	| { type: 'addCluster' }
+	| { type: 'renewCluster'; id: string }
 	| { type: 'loadCluster'; id: string }
 	| { type: 'workload'; cluster: string; key: string; action: WorkloadAction }
 	| { type: 'loadEvents'; cluster: string; key: string }

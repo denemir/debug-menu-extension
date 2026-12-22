@@ -398,6 +398,7 @@ export class Controller implements vscode.Disposable {
 				return;
 			}
 			case 'addCluster': return this.clusters.add();
+			case 'renewCluster': return this.clusters.renew(message.id);
 			case 'loadCluster': return this.clusters.load(message.id);
 			case 'workload': return this.clusters.act(message.cluster, message.key, message.action, this.state.options.scalars.confirmBeforeRun);
 			case 'loadEvents': return this.clusters.loadEvents(message.cluster, message.key);

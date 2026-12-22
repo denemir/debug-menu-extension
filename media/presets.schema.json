@@ -110,7 +110,7 @@
           },
           "context": {
             "type": "string",
-            "description": "A context from your kubeconfig. Run \"kubectl config get-contexts\" to list them."
+            "description": "A context in the kubeconfig file."
           },
           "namespace": {
             "type": "string",
@@ -118,7 +118,7 @@
           },
           "kubeconfig": {
             "type": "string",
-            "description": "Kubeconfig file to use instead of the default one."
+            "description": "Kubeconfig file to use, such as one downloaded from Rancher. Defaults to ~/.kube/config."
           }
         }
       }

@@ -76,8 +76,8 @@ export function advancedOptions(): View {
 				h('p', { class: 'help' }, 'A full path from someone else\'s machine also works when it points into a repository with the same layout as this one.')),
 			section('Shortcuts', 'Commands of your own that show up next to the scripts.', shortcuts, nameForm('shortcut')),
 			section('Servers', 'Addresses to watch in the Servers tab.', servers, nameForm('server')),
-			section('Servers with pods', 'Kubernetes contexts to show in the Servers tab. Your kubectl login is used, and nothing secret is stored here.', clusters,
-				h('div', {}, h('button', { class: 'primary', onclick: () => post({ type: 'addCluster' }) }, 'Add a server…'))),
+			section('Servers with pods', 'Kubernetes servers to show in the Servers tab. The login stays in your kubeconfig file and is not copied into the settings.', clusters,
+				h('div', {}, h('button', { class: 'primary', onclick: () => post({ type: 'addCluster' }) }, 'Connect to pods…'))),
 			section('Behavior', 'Settings marked "Preset" come from the presets file until you change them here.', scalars)),
 		update({ options }: State) {
 			region(environment, options.environment, () => drawEnvironment(options));

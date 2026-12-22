@@ -1,4 +1,4 @@
-// Turns kubectl's JSON output into what the Servers tab shows. No VS Code or process code here.
+// Turns what the Kubernetes API returns into what the Servers tab shows. No VS Code or process code here.
 import { PodView, WorkloadAction, WorkloadView } from './shared';
 
 interface ContainerState {
@@ -8,7 +8,7 @@ interface ContainerState {
 }
 interface ContainerStatus { name: string; ready?: boolean; restartCount?: number; state?: ContainerState; lastState?: ContainerState }
 interface Condition { type: string; status: string; reason?: string; message?: string }
-interface Resource {
+export interface Resource {
 	kind: string;
 	metadata: {
 		name: string; namespace?: string; generation?: number; creationTimestamp?: string; deletionTimestamp?: string;
@@ -39,9 +39,8 @@ const MEANING: Record<string, string> = {
 	Evicted: 'The machine it was on ran short of resources.',
 };
 
-/** Reads the output of `kubectl get deployments,statefulsets,daemonsets,pods -o json`. Problems come first. */
-export function parseWorkloads(json: string): WorkloadView[] {
-	const items: Resource[] = JSON.parse(json).items ?? [];
+/** Sorts deployments, stateful sets, daemon sets and pods into services with their pods. Problems come first. */
+export function parseWorkloads(items: Resource[]): WorkloadView[] {
 	const id = (kind: string, namespace: string | undefined, name: string) => `${kind}/${namespace ?? ''}/${name}`;
 	const workloads = items.filter(i => i.kind !== 'Pod');
 	const known = new Set(workloads.map(w => id(w.kind, w.metadata.namespace, w.metadata.name)));
@@ -153,26 +152,15 @@ function readPod(pod: Resource): PodView {
 		ready: `${ready}/${total}`, restarts, created: metadata.creationTimestamp,
 		details: isOk ? [] : [...new Set(details.filter(d => d !== undefined && d !== ''))] as string[],
 		crashed: last?.name,
+		containers: (pod.spec?.containers ?? containers).map(c => c.name),
 	};
 }
 
-/** Reads the warnings from `kubectl get events -o json`, newest first. */
-export function parseEvents(json: string): string[] {
-	interface Event { type?: string; reason?: string; message?: string; lastTimestamp?: string; eventTime?: string; count?: number }
-	const events: Event[] = JSON.parse(json).items ?? [];
+export interface Event { type?: string; reason?: string; message?: string; lastTimestamp?: string; eventTime?: string; count?: number }
+
+/** The latest warnings, newest first. */
+export function parseEvents(events: Event[]): string[] {
 	const time = (e: Event) => Date.parse(e.lastTimestamp ?? e.eventTime ?? '') || 0;
 	return [...new Set(events.filter(e => e.type === 'Warning').sort((a, b) => time(b) - time(a))
 		.map(e => `${e.reason}: ${e.message?.trim()}${(e.count ?? 1) > 1 ? ` (${e.count} times)` : ''}`))].slice(0, 5);
-}
-
-/** Says what to do about a kubectl error, followed by what kubectl said. */
-export function explainError(stderr: string): string {
-	const text = stderr.trim().split(/\r?\n/).filter(line => !/^[EWI]\d{4} /.test(line)).pop()?.replace(/^(error|Error from server[^:]*): /, '') || stderr.trim().slice(-300);
-	const hint = /unauthorized|must be logged in|provide credentials|token.*expired/i.test(stderr) ? 'Your login has expired or is missing. Log in again, or download a new kubeconfig from Rancher.'
-		: /forbidden/i.test(stderr) ? 'Your account isn\'t allowed to do this.'
-		: /no such host|connection refused|i\/o timeout|timed out|deadline exceeded|no route to host|unable to connect/i.test(stderr) ? 'The server can\'t be reached. Check your network or VPN.'
-		: /context .*(does not exist|not found)|no context/i.test(stderr) ? 'This context is no longer in your kubeconfig.'
-		: /x509|certificate/i.test(stderr) ? 'The server\'s certificate isn\'t trusted.'
-		: undefined;
-	return hint ? `${hint} (${text})` : text;
 }

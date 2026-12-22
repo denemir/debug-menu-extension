@@ -6,6 +6,7 @@ import type { Controller } from '../../controller';
 suite('Real cluster', () => {
 	let controller: Controller;
 	const cluster = () => controller.state.clusters[0];
+	const viewer = () => controller.state.clusters[1];
 	const service = (name: string) => cluster().workloads.find(w => w.name === name);
 	const until = async (what: string, check: () => unknown) => {
 		for (let i = 0; i < 60; i++) {
@@ -22,9 +23,10 @@ suite('Real cluster', () => {
 	suiteSetup(async () => {
 		controller = await vscode.extensions.all.find(e => e.packageJSON.name === 'debug-menu-extension')!.activate();
 		await vscode.workspace.getConfiguration('debugMenu').update('clusters',
-			[{ name: 'Test', context: process.env.DEBUG_MENU_CLUSTER, namespace: 'demo' }], vscode.ConfigurationTarget.Global);
+			[{ name: 'Test', context: process.env.DEBUG_MENU_CLUSTER, namespace: 'demo' },
+				{ name: 'Viewer', context: 'viewer', namespace: 'demo', kubeconfig: process.env.DEBUG_MENU_VIEWER }], vscode.ConfigurationTarget.Global);
 		// The change reloads the settings by itself, shortly after
-		await until('the cluster', () => cluster());
+		await until('the cluster', () => viewer());
 	});
 
 	test('Tells healthy, crashing, missing-image and stopped services apart', async () => {
@@ -48,6 +50,13 @@ suite('Real cluster', () => {
 		await until('the stop', () => service('good')?.status === 'stopped' && !service('good')!.pods.length);
 		await act('good', 'start');
 		await until('the start', () => service('good')?.status === 'up' && service('good')!.ready === 2);
+	});
+
+	test('Works with only a token, and knows when it may not change anything', async () => {
+		await until('the services', () => viewer().status === 'ok' && viewer().workloads.length >= 4);
+		assert.strictEqual(viewer().readOnly, true);
+		assert.ok(viewer().workloads.every(w => !w.actions.length));
+		assert.ok(!cluster().readOnly);
 	});
 
 	test('Shows logs from before a crash', async () => {

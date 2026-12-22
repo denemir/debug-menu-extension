@@ -11,5 +11,5 @@ First version.
 - Debug tab: branch and file details, quick actions, and scripts, aliases and shortcuts grouped by where they come from
 - Aliases run in the current terminal, and can be added and edited from the menu
 - Servers tab: check whether servers are up
-- Pods: see the state of Kubernetes services, read their logs, and redeploy, stop or start them
+- Pods: see the state of Kubernetes services, read their logs, and redeploy, stop or start them. Works from an imported kubeconfig file, without kubectl
 - Options: presets files, environment detection, and a full options window

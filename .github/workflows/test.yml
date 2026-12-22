@@ -44,11 +44,21 @@ jobs:
           kubectl -n demo create deployment off --image=registry.k8s.io/pause:3.10 --replicas=0
           kubectl -n demo create deployment no-image --image=registry.k8s.io/does-not-exist:1
           kubectl -n demo create deployment crash --image=registry.k8s.io/e2e-test-images/busybox:1.29-4 -- sh -c 'echo failing on purpose; exit 3'
+      - name: Make a kubeconfig for an account that may only look
+        run: |
+          kubectl -n demo create serviceaccount viewer
+          kubectl -n demo create rolebinding viewer --clusterrole=view --serviceaccount=demo:viewer
+          F=viewer.yaml
+          kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt
+          kubectl config --kubeconfig=$F set-cluster test --embed-certs --certificate-authority=ca.crt --server="$(kubectl config view -o jsonpath='{.clusters[0].cluster.server}')"
+          kubectl config --kubeconfig=$F set-credentials viewer --token="$(kubectl -n demo create token viewer)"
+          kubectl config --kubeconfig=$F set-context viewer --cluster=test --user=viewer
       - run: npm install -g yarn@1.22.22
       - run: yarn install --frozen-lockfile
       - run: xvfb-run -a yarn test
         env:
           DEBUG_MENU_CLUSTER: kind-kind
+          DEBUG_MENU_VIEWER: ${{ github.workspace }}/viewer.yaml
       - name: Show the crashing pod as Kubernetes reports it
         if: always()
         run: |

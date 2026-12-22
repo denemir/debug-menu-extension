@@ -1,35 +1,25 @@
-import { execFile } from 'child_process';
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { addNamed, pathContext } from './config';
-import { explainError, parseEvents, parseWorkloads } from './kube';
+import { Event, parseEvents, parseWorkloads, Resource } from './kube';
+import { call, explainError, isLoginProblem } from './kubeApi';
+import { connect, Connection, defaultKubeconfigs, Kubeconfig, LoginError, readKubeconfig } from './kubeconfig';
 import { resolvePath, toPortable } from './paths';
-import { onPath, Runner } from './runner';
+import { LogTerminal } from './podLogs';
+import { Runner } from './runner';
 import { ClusterDef, ClusterView, OptionsView, PodView, WorkloadAction, WorkloadView } from './shared';
 
 type Target = Pick<ClusterDef, 'context' | 'kubeconfig'>;
-type Result = { stdout: string; stderr: string; failed: boolean };
 
-const RESOURCES = 'deployments.apps,statefulsets.apps,daemonsets.apps,pods';
+const PLURAL: Record<string, string> = { Deployment: 'deployments', StatefulSet: 'statefulsets', DaemonSet: 'daemonsets' };
+const TITLE = 'Connect to pods';
 /** How often to look again shortly after an action, while pods are being replaced. */
 const FAST = 3000;
 const FAST_FOR = 90_000;
 
-/** kubectl, or OpenShift's oc, which takes the same commands. */
-function findKubectl(): string {
-	const configured = vscode.workspace.getConfiguration('debugMenu').get<string>('kubectlPath')?.trim();
-	if (configured) {
-		return resolvePath(configured, pathContext()) ?? configured;
-	}
-	const found = ['kubectl', 'oc'].find(name => onPath(process.platform === 'win32' ? `${name}.exe` : name));
-	if (!found) {
-		throw new Error('kubectl was not found. Install it, or set "debugMenu.kubectlPath".');
-	}
-	return found;
-}
-
-/** Shows the services and pods of Kubernetes clusters through kubectl, which brings the user's own login. */
+/** Shows the services and pods of Kubernetes clusters, using the login in the user's kubeconfig files. */
 export class Clusters implements vscode.Disposable {
 	private views: ClusterView[] = [];
 	private interval = 0;
@@ -38,18 +28,7 @@ export class Clusters implements vscode.Disposable {
 	private fastUntil = 0;
 	private readonly loading = new Map<string, Promise<void>>();
 
-	/** Replaced by tests, which have no cluster. */
-	kubectl = (args: string[]): Promise<Result> => new Promise((resolve, reject) => {
-		const child = execFile(findKubectl(), args, { cwd: os.homedir(), timeout: 20_000, maxBuffer: 128 * 1024 * 1024, windowsHide: true },
-			(error, stdout, stderr) => {
-				if (error && 'code' in error && error.code === 'ENOENT') {
-					reject(new Error('kubectl could not be started. Check "debugMenu.kubectlPath".'));
-				} else {
-					resolve({ stdout, stderr: stderr || (error?.killed ? 'Timed out' : error?.message ?? ''), failed: error !== null });
-				}
-			});
-		child.stdin?.end(); // Never wait for a password
-	});
+	private readonly logTerminals = new Map<string, vscode.Terminal>();
 
 	constructor(private readonly runner: Runner, private readonly memento: vscode.Memento, private readonly publish: (clusters: ClusterView[]) => void) {}
 
@@ -97,31 +76,59 @@ export class Clusters implements vscode.Disposable {
 			this.patch(view.id, { status: 'loading' });
 		}
 		try {
-			const scope = view.namespace ? `--namespace=${view.namespace}` : '--all-namespaces';
-			const { stdout, stderr, failed } = await this.kubectl([...this.target(view), 'get', RESOURCES, scope, '-o', 'json', '--request-timeout=10s']);
-			if (failed && !stdout.trim()) {
-				throw new Error(explainError(stderr));
+			const connection = await this.connect(view);
+			const scope = view.namespace ? `/namespaces/${encodeURIComponent(view.namespace)}` : '';
+			const sources = [...Object.entries(PLURAL).map(([kind, plural]) => ({ kind, path: `/apis/apps/v1${scope}/${plural}` })), { kind: 'Pod', path: `/api/v1${scope}/pods` }];
+			const [results, readOnly] = await Promise.all([
+				Promise.allSettled(sources.map(async ({ kind, path: from }) =>
+					((await call<{ items?: Resource[] | null }>(connection, from)).items ?? []).map(item => ({ ...item, kind })))),
+				this.isReadOnly(connection, view.namespace),
+			]);
+			const failure = results.find(r => r.status === 'rejected')?.reason;
+			if (failure && results.every(r => r.status === 'rejected')) {
+				throw failure;
 			}
-			const workloads = parseWorkloads(stdout);
-			if (failed && !workloads.length) {
-				throw new Error(explainError(stderr));
-			}
-			// kubectl still lists the rest when some kinds are off limits
-			this.patch(view.id, { status: 'ok', workloads, problem: failed ? `Some items are missing. ${explainError(stderr)}` : undefined });
+			const workloads = parseWorkloads(results.flatMap(r => r.status === 'fulfilled' ? r.value : []));
+			this.patch(view.id, {
+				status: 'ok', needsLogin: false, readOnly,
+				workloads: readOnly ? workloads.map(w => ({ ...w, actions: [] })) : workloads,
+				problem: failure ? `Some items are missing. ${explainError(failure)}` : undefined,
+			});
 		} catch (e) {
-			this.patch(view.id, { status: 'error', problem: (e as Error).message });
+			this.patch(view.id, { status: 'error', problem: explainError(e), needsLogin: isLoginProblem(e) });
 		}
 	}
 
-	private target({ context, kubeconfig }: Target): string[] {
+	/** Asks the cluster whether this account may change services. Unclear answers count as yes, since the action itself reports problems. */
+	private async isReadOnly(connection: Connection, namespace?: string): Promise<boolean> {
+		if (!namespace) {
+			return false; // It can differ for each namespace
+		}
+		try {
+			const review = await call<{ status?: { allowed?: boolean } }>(connection, '/apis/authorization.k8s.io/v1/selfsubjectaccessreviews', {
+				method: 'POST',
+				body: { apiVersion: 'authorization.k8s.io/v1', kind: 'SelfSubjectAccessReview', spec: { resourceAttributes: { namespace, verb: 'patch', group: 'apps', resource: 'deployments' } } },
+			});
+			return review.status?.allowed === false;
+		} catch {
+			return false;
+		}
+	}
+
+	private config(kubeconfig?: string): Kubeconfig {
 		if (!kubeconfig) {
-			return [`--context=${context}`];
+			return readKubeconfig(defaultKubeconfigs());
 		}
 		const file = resolvePath(kubeconfig, pathContext());
 		if (!file) {
-			throw new Error(`The kubeconfig file "${kubeconfig}" was not found.`);
+			throw new LoginError(`The kubeconfig file "${kubeconfig}" was not found.`);
 		}
-		return [`--kubeconfig=${file}`, `--context=${context}`];
+		return readKubeconfig([file]);
+	}
+
+	/** Reads the file every time, so that a replaced kubeconfig works right away. */
+	private async connect({ context, kubeconfig }: Target): Promise<Connection> {
+		return connect(this.config(kubeconfig), context);
 	}
 
 	private patch(id: string, change: Partial<ClusterView>) {
@@ -150,19 +157,20 @@ export class Clusters implements vscode.Disposable {
 				return;
 			}
 		}
-		const resource = `${workload.kind.toLowerCase()}/${workload.name}`;
-		const remembered = `replicas:${cluster.context}|${key}`;
+		const remembered = `replicas:${cluster.name}|${key}`;
 		if (action === 'stop') {
 			await this.memento.update(remembered, workload.desired);
 		}
-		const command = action === 'restart' ? ['rollout', 'restart', resource]
-			: ['scale', resource, `--replicas=${action === 'stop' ? 0 : this.memento.get<number>(remembered, 1)}`];
+		const spec = action === 'restart'
+			? { template: { metadata: { annotations: { 'kubectl.kubernetes.io/restartedAt': new Date().toISOString() } } } }
+			: { replicas: action === 'stop' ? 0 : this.memento.get<number>(remembered, 1) };
 		this.setBusy(clusterId, key, labels[1]);
 		try {
-			const { stderr, failed } = await this.kubectl([...this.target(cluster), `--namespace=${workload.namespace}`, ...command]);
-			if (failed) {
-				throw new Error(explainError(stderr));
-			}
+			await call(await this.connect(cluster), `/apis/apps/v1/namespaces/${workload.namespace}/${PLURAL[workload.kind]}/${workload.name}`, {
+				method: 'PATCH', contentType: 'application/merge-patch+json', body: { spec },
+			}).catch(e => {
+				throw new Error(explainError(e));
+			});
 			await this.loading.get(clusterId); // A read that started before the change is out of date
 			await this.load(clusterId);
 		} finally {
@@ -188,11 +196,11 @@ export class Clusters implements vscode.Disposable {
 		await Promise.all(workload.pods.filter(p => p.health !== 'ok').map(async pod => {
 			let lines: string[];
 			try {
-				const { stdout, stderr, failed } = await this.kubectl([...this.target(cluster), `--namespace=${pod.namespace}`, 'get', 'events',
-					`--field-selector=involvedObject.name=${pod.name}`, '-o', 'json', '--request-timeout=10s']);
-				lines = failed ? [explainError(stderr)] : parseEvents(stdout);
+				const { items } = await call<{ items?: Event[] }>(await this.connect(cluster),
+					`/api/v1/namespaces/${pod.namespace}/events?fieldSelector=${encodeURIComponent(`involvedObject.name=${pod.name}`)}`);
+				lines = parseEvents(items ?? []);
 			} catch (e) {
-				lines = [(e as Error).message];
+				lines = [explainError(e)];
 			}
 			this.patch(clusterId, { events: { ...this.views.find(v => v.id === clusterId)?.events, [pod.name]: lines } });
 		}));
@@ -209,20 +217,28 @@ export class Clusters implements vscode.Disposable {
 		if (this.runner.isRunning(id)) {
 			return this.runner.stop(id);
 		}
-		const which = previous && pod.crashed ? [`--container=${pod.crashed}`, '--previous'] : ['--all-containers', '--follow'];
-		const args = [...this.target(cluster), `--namespace=${pod.namespace}`, 'logs', pod.name, ...which, '--tail=500'];
-		await this.runner.run({ id, name: `${workload.name} logs`, execution: () => new vscode.ProcessExecution(findKubectl(), args) }, '', 'always');
+		const names = previous && pod.crashed ? [pod.crashed] : pod.containers;
+		const paths = names.map(container => ({
+			container,
+			path: `/api/v1/namespaces/${pod.namespace}/pods/${pod.name}/log?container=${encodeURIComponent(container)}&tailLines=500&${previous ? 'previous=true' : 'follow=true'}`,
+		}));
+		const pty = new LogTerminal(() => this.connect(cluster), paths, exitCode => this.runner.end(id, exitCode));
+		this.logTerminals.get(id)?.dispose();
+		this.runner.begin(id, () => pty.close());
+		const terminal = vscode.window.createTerminal({ name: `${workload.name} logs`, iconPath: new vscode.ThemeIcon('output'), pty });
+		this.logTerminals.set(id, terminal);
+		terminal.show(true);
 	}
 
-	/** Walks the user through adding a cluster: which context, which namespace, and what to call it. */
+	/** Walks the user through adding a cluster: which kubeconfig and context, which namespace, and what to call it. */
 	async add(): Promise<void> {
-		const target = await this.pickContext();
+		const target = await this.pickTarget();
 		const namespace = target && await this.pickNamespace(target);
 		if (!target || namespace === undefined) {
 			return;
 		}
 		const name = await vscode.window.showInputBox({
-			title: 'Add a server with pods', prompt: 'Name shown in the Servers tab',
+			title: TITLE, prompt: 'Name shown in the Servers tab',
 			value: namespace ? `${target.context} / ${namespace}` : target.context,
 			validateInput: text => !text.trim() ? 'Enter a name.' : this.views.some(v => v.name === text.trim()) ? 'You already have one with this name.' : undefined,
 		});
@@ -231,52 +247,113 @@ export class Clusters implements vscode.Disposable {
 		}
 	}
 
-	private async pickContext(): Promise<Target | undefined> {
-		let kubeconfig: string | undefined;
-		for (;;) {
-			const file = kubeconfig && resolvePath(kubeconfig, pathContext());
-			const { stdout, stderr, failed } = await this.kubectl([...file ? [`--kubeconfig=${file}`] : [], 'config', 'get-contexts', '-o', 'name']);
-			if (failed) {
-				throw new Error(explainError(stderr));
-			}
-			const browse = { label: '$(folder-opened) Use another kubeconfig file…', description: 'Such as one downloaded from Rancher' };
-			const picked = await vscode.window.showQuickPick(
-				[...stdout.split(/\r?\n/).filter(Boolean).map(label => ({ label })), browse],
-				{ title: 'Add a server with pods', placeHolder: 'Choose a server (kubectl context)' });
-			if (picked !== browse) {
-				return picked && { context: picked.label, kubeconfig };
-			}
-			const files = await vscode.window.showOpenDialog({ title: 'Choose a kubeconfig file', openLabel: 'Use file' });
-			if (!files?.[0]) {
-				return undefined;
-			}
-			kubeconfig = toPortable(path.normalize(files[0].fsPath), pathContext());
+	/** Replaces the kubeconfig of a cluster whose login has expired. */
+	async renew(id: string): Promise<void> {
+		const view = this.views.find(v => v.id === id);
+		const target = view && await this.importFile(view.context);
+		if (view && target) {
+			// The same file may have been replaced on disk, which changes no setting
+			await addNamed('clusters', { name: view.name, ...target, namespace: view.namespace }, vscode.ConfigurationTarget.Global);
+			await this.load(id);
 		}
+	}
+
+	private async pickTarget(): Promise<Target | undefined> {
+		let known: Kubeconfig | undefined;
+		try {
+			known = this.config();
+		} catch {
+			// A broken default file shouldn't get in the way of importing another one
+		}
+		if (!known?.contexts.size) {
+			return this.importFile();
+		}
+		const browse = { label: '$(folder-opened) Import a kubeconfig file…', description: 'Such as one downloaded from Rancher' };
+		const picked = await vscode.window.showQuickPick([browse, ...contextItems(known)], { title: TITLE, placeHolder: 'Import a kubeconfig, or choose a server you already have' });
+		return picked === browse ? this.importFile() : picked && { context: picked.label };
+	}
+
+	/** Lets the user choose a kubeconfig file and, if it has several contexts, one of those. */
+	private async importFile(preferred?: string): Promise<Target | undefined> {
+		const downloads = path.join(os.homedir(), 'Downloads');
+		const picked = (await vscode.window.showOpenDialog({
+			title: 'Import a kubeconfig file', openLabel: 'Import', defaultUri: vscode.Uri.file(fs.existsSync(downloads) ? downloads : os.homedir()),
+		}))?.[0];
+		if (!picked) {
+			return undefined;
+		}
+		if (picked.scheme !== 'file') {
+			throw new Error('Copy the kubeconfig to the machine this window is connected to, then choose it there.');
+		}
+		const config = readKubeconfig([picked.fsPath]);
+		const kubeconfig = toPortable(picked.fsPath, pathContext());
+		const names = [...config.contexts.keys()];
+		if (!names.length) {
+			throw new Error('This kubeconfig has no servers in it.');
+		}
+		// When renewing, a file without the expected server is never accepted silently: it could be for another cluster
+		const context = preferred ? names.find(n => n === preferred) : names.length === 1 ? names[0] : undefined;
+		if (context) {
+			return { context, kubeconfig };
+		}
+		const chosen = await vscode.window.showQuickPick(contextItems(config), {
+			title: TITLE, placeHolder: preferred ? `This file has no server called "${preferred}". Choose the one to use instead` : 'Choose a server',
+		});
+		return chosen && { context: chosen.label, kubeconfig };
 	}
 
 	/** Returns an empty string for all namespaces, and undefined when cancelled. */
 	private async pickNamespace(target: Target): Promise<string | undefined> {
-		const { stdout, failed } = await this.kubectl([...this.target(target), 'get', 'namespaces', '-o', 'name', '--request-timeout=10s']);
-		const names = failed ? [] : stdout.split(/\r?\n/).filter(Boolean).map(line => line.replace(/^.*\//, ''));
+		const connection = await this.connect(target).catch(e => {
+			throw new Error(explainError(e));
+		});
+		const names = await this.listNamespaces(connection);
 		const all = { label: '$(layers) All namespaces' };
 		const type = { label: '$(edit) Type a name…' };
 		if (names.length) {
-			const picked = await vscode.window.showQuickPick([...names.map(label => ({ label })), all, type], { title: 'Add a server with pods', placeHolder: 'Choose the namespace your services run in' });
+			const picked = await vscode.window.showQuickPick([...names.map(label => ({ label })), all, type], { title: TITLE, placeHolder: 'Choose the namespace your services run in' });
 			if (picked !== type) {
 				return picked === all ? '' : picked?.label;
 			}
 		}
 		const typed = await vscode.window.showInputBox({
-			title: 'Add a server with pods',
-			prompt: names.length ? 'Namespace' : 'Namespace (the list could not be loaded, which is normal if your account can only see its own)',
+			title: TITLE,
+			value: this.config(target.kubeconfig).contexts.get(target.context)?.namespace,
+			prompt: names.length ? 'Namespace' : 'Namespace (your account can\'t list them, which is common; Rancher shows the name next to each service)',
 			validateInput: text => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(text.trim()) ? undefined : 'Use lowercase letters, numbers and dashes.',
 		});
 		return typed?.trim();
 	}
 
+	private async listNamespaces(connection: Connection): Promise<string[]> {
+		try {
+			const { items } = await call<{ items?: Resource[] }>(connection, '/api/v1/namespaces');
+			return (items ?? []).map(n => n.metadata.name);
+		} catch (e) {
+			// Anything but "not allowed" means the server can't be used at all, so say so now
+			if ((e as { status?: number }).status !== 403) {
+				throw new Error(explainError(e));
+			}
+		}
+		try {
+			// Rancher's own API lists just the namespaces this account can see
+			const { data } = await call<{ data?: { id?: string }[] }>(connection, '/v1/namespaces');
+			return (data ?? []).flatMap(n => n.id ?? []);
+		} catch {
+			return [];
+		}
+	}
+
 	dispose() {
 		clearTimeout(this.timer);
+		this.logTerminals.forEach(terminal => terminal.dispose());
 	}
 }
 
-export const logsId = (clusterId: string, pod: Pick<PodView, 'name'>, previous: boolean) => `logs:${clusterId}:${pod.name}${previous ? ':previous' : ''}`;
+/** The contexts of a kubeconfig, with its current one first. */
+function contextItems(config: Kubeconfig) {
+	return [...config.contexts.keys()].sort((a, b) => Number(b === config.current) - Number(a === config.current))
+		.map(label => ({ label, description: config.clusters.get(config.contexts.get(label)?.cluster ?? '')?.server }));
+}
+
+const logsId = (clusterId: string, pod: Pick<PodView, 'name'>, previous: boolean) => `logs:${clusterId}:${pod.name}${previous ? ':previous' : ''}`;

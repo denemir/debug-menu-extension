@@ -49,6 +49,8 @@ export function podsSection(): View {
 				cluster.origin !== 'preset' && iconButton('trash', `Remove ${cluster.name} from this list`,
 					() => post({ type: 'removeEntry', list: 'clusters', key: cluster.name, origin: cluster.origin }), `${key}|remove`)),
 			cluster.problem && h('p', { class: 'problem' }, icon('warning'), h('span', {}, cluster.problem)),
+			cluster.needsLogin && h('div', { class: 'renew' }, h('button', { class: 'primary', 'data-key': `${key}|renew`, onclick: () => post({ type: 'renewCluster', id: cluster.id }) }, 'Import new kubeconfig…')),
+			cluster.readOnly && isOpen && h('p', { class: 'full-path' }, 'View only. Your account can\'t redeploy or stop services here.'),
 			isOpen && (shown.length
 				? h('ul', { class: cluster.status === 'error' ? 'stale' : '' }, shown.map(w => drawWorkload(cluster, w, runs)))
 				: cluster.status === 'ok' && h('p', { class: 'full-path' },
@@ -124,7 +126,7 @@ export function podsSection(): View {
 			region(list, [clusters, logRuns, ui, [...open]], () => clusters.length
 				? clusters.map(c => drawCluster(c, runs))
 				: [h('div', { class: 'empty' },
-					h('p', {}, 'See which of your services are up, and redeploy or start them. Works with any server that kubectl can reach, including those managed by Rancher.'),
+					h('p', {}, 'See which of your services are up, and redeploy or start them. Import the kubeconfig file you downloaded from Rancher to get started.'),
 					h('div', { class: 'buttons' }, h('button', { class: 'primary', onclick: () => post({ type: 'addCluster' }) }, 'Connect to pods')))]);
 		},
 	};

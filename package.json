@@ -79,7 +79,7 @@
       },
       {
         "command": "debugMenu.addCluster",
-        "title": "Add Server with Pods…",
+        "title": "Connect to Pods…",
         "category": "Debug Menu"
       }
     ],
@@ -228,7 +228,7 @@
               },
               "context": {
                 "type": "string",
-                "description": "A context from your kubeconfig. Run \"kubectl config get-contexts\" to list them."
+                "description": "A context in the kubeconfig file."
               },
               "namespace": {
                 "type": "string",
@@ -236,7 +236,7 @@
               },
               "kubeconfig": {
                 "type": "string",
-                "description": "Kubeconfig file to use instead of the default one."
+                "description": "Kubeconfig file to use, such as one downloaded from Rancher. Defaults to ~/.kube/config."
               }
             }
           }
@@ -322,12 +322,6 @@
           "default": "",
           "scope": "machine",
           "description": "The Bash to use for shell scripts and aliases. When empty, Git Bash is found automatically on Windows."
-        },
-        "debugMenu.kubectlPath": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "description": "The kubectl to use. When empty, kubectl or oc is found on the PATH."
         }
       }
     },
@@ -380,7 +374,8 @@
     "eslint": "^10.5.0",
     "npm-run-all": "^4.1.5",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.61.1"
+    "typescript-eslint": "^8.61.1",
+    "yaml": "^2.9.1"
   },
   "resolutions": {
     "diff": "^8.0.4",
