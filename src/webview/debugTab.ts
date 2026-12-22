@@ -101,7 +101,7 @@ export function debugTab(): View {
 		},
 		text('name', 'Name', 'gs'), text('command', 'Command', 'git status --short'),
 		h('div', { class: 'buttons' },
-			h('button', { class: 'primary', type: 'submit' }, form.item ? 'Save changes…' : 'Add alias'),
+			h('button', { class: 'primary', type: 'submit' }, !form.item ? 'Add alias' : state.options.scalars.confirmAliasEdits ? 'Save changes…' : 'Save changes'),
 			h('button', { class: 'secondary', type: 'button', onclick: closeForm }, 'Cancel')));
 	}
 

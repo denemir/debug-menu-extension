@@ -6,7 +6,7 @@ A VS Code sidebar for everyday debugging in TypeScript/React and C# projects.
 
 - **Branch and file details:** the current branch, uncommitted changes, and the open file's problems, project and last change. Click it for more.
 - **Quick actions:** type-check, lint or test the current file, debug in the browser, `dotnet` build, test and watch, insert a log line, and find leftover debug statements. Only the ones that fit your project are shown.
-- **Alias editing:** press **+** next to an alias file to add an alias, or open an alias and choose **Edit**. You see the old and new line before a change is saved. Functions and multi-line aliases can be edited in the file itself.
+- **Alias editing:** press **+** next to an alias file to add an alias, or open an alias and choose **Edit**. You see the old and new line before a change is saved, unless you turn off **Confirm alias changes**. Functions and multi-line aliases can be edited in the file itself.
 - **Scripts and aliases:** everything you can run, grouped by the file or folder it comes from. Press the play button to run an item, or click its name to add arguments, pin it, or open its source. You can also use **Debug Menu: Run Script or Alias…** in the Command Palette.
 
 | Badge | Color | What it is |

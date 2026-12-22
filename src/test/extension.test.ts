@@ -195,6 +195,17 @@ suite('Extension in the sample workspace', () => {
 			await controller.handle(change);
 			assert.strictEqual(fs.readFileSync(file, 'utf8'), saved.replace('first="echo 1"', "renamed='echo one'"));
 			assert.ok(find('renamed'));
+
+			// With the confirmation off, the edit is saved without asking
+			Object.assign(vscode.window, { showWarningMessage: async () => assert.fail('Asked for confirmation') });
+			const setConfirm = async (value: boolean) => {
+				await controller.handle({ type: 'setScalar', key: 'confirmAliasEdits', value });
+				await until('the setting', () => controller.state.options.scalars.confirmAliasEdits === value);
+			};
+			await setConfirm(false);
+			await controller.handle({ ...change, id: find('renamed').id, command: 'echo 2' });
+			await setConfirm(true);
+			assert.match(fs.readFileSync(file, 'utf8'), /^alias renamed='echo 2' # keep$/m);
 		} finally {
 			Object.assign(vscode.window, { showWarningMessage: original });
 		}

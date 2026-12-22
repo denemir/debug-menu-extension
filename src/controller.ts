@@ -296,7 +296,7 @@ export class Controller implements vscode.Disposable {
 		if (item && change.before === change.after) {
 			return this.update({ aliasSaves: this.state.aliasSaves + 1 });
 		}
-		if (item) {
+		if (item && this.state.options.scalars.confirmAliasEdits) {
 			const detail = `Before:\n${change.before}\n\nAfter:\n${change.after}\n\nFile: ${group.full}`;
 			if (await vscode.window.showWarningMessage(`Save changes to "${item.name}"?`, { modal: true, detail }, 'Save') !== 'Save') {
 				return;

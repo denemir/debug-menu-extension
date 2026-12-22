@@ -16,6 +16,7 @@ export interface Scalars {
 	aliasTerminal: 'current' | 'new';
 	revealTerminal: 'always' | 'silent' | 'never';
 	confirmBeforeRun: boolean;
+	confirmAliasEdits: boolean;
 	serverCheckInterval: number;
 }
 
@@ -175,6 +176,7 @@ export const SCALARS: ScalarInfo[] = [
 	{ key: 'includePackageScripts', label: 'List package.json scripts', help: 'Show the scripts of every package.json in the workspace.', type: 'bool', basic: true },
 	{ key: 'detectServers', label: 'Detect dev servers', help: 'Suggest servers from launchSettings.json, Vite config and package.json.', type: 'bool', basic: true },
 	{ key: 'confirmBeforeRun', label: 'Confirm before running', help: 'Ask before a script, alias or shortcut runs.', type: 'bool', basic: true },
+	{ key: 'confirmAliasEdits', label: 'Confirm alias changes', help: 'Show the old and new line before an edited alias is saved.', type: 'bool', basic: true },
 	{ key: 'aliasTerminal', label: 'Run aliases in', help: 'The current terminal keeps the folder you are in.', type: 'enum', choices: [['current', 'Current terminal'], ['new', 'Their own terminal']], basic: true },
 	{ key: 'revealTerminal', label: 'Show terminal on run', help: 'When to bring the terminal into view.', type: 'enum', choices: [['always', 'Always'], ['silent', 'Only on problems'], ['never', 'Never']] },
 	{ key: 'scriptCwd', label: 'Run scripts from', help: 'The working directory for scripts and aliases.', type: 'enum', choices: [['workspace', 'Workspace folder'], ['script', 'The script\'s own folder']] },

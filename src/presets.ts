@@ -20,6 +20,7 @@ const SCALAR_CHECKS: Record<keyof Scalars, (v: unknown) => boolean> = {
 	includePackageScripts: v => typeof v === 'boolean',
 	detectServers: v => typeof v === 'boolean',
 	confirmBeforeRun: v => typeof v === 'boolean',
+	confirmAliasEdits: v => typeof v === 'boolean',
 	scriptExtensions: isStringList,
 	scriptCwd: v => v === 'workspace' || v === 'script',
 	aliasTerminal: v => v === 'current' || v === 'new',

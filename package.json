@@ -264,6 +264,11 @@
           "default": false,
           "description": "Ask before running a script, alias or shortcut."
         },
+        "debugMenu.confirmAliasEdits": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the old and new line and ask before saving an edited alias."
+        },
         "debugMenu.serverCheckInterval": {
           "type": "number",
           "minimum": 0,
