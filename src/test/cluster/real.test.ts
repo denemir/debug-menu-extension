@@ -23,7 +23,8 @@ suite('Real cluster', () => {
 		controller = await vscode.extensions.all.find(e => e.packageJSON.name === 'debug-menu-extension')!.activate();
 		await vscode.workspace.getConfiguration('debugMenu').update('clusters',
 			[{ name: 'Test', context: process.env.DEBUG_MENU_CLUSTER, namespace: 'demo' }], vscode.ConfigurationTarget.Global);
-		await controller.reload();
+		// The change reloads the settings by itself, shortly after
+		await until('the cluster', () => cluster());
 	});
 
 	test('Tells healthy, crashing, missing-image and stopped services apart', async () => {
